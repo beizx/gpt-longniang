@@ -1,0 +1,12 @@
+*.exe
+*.lnk
+*.json
+*.log
+*.zip
+*.pdb
+*.ico
+/源码/验证/
+/表情包/
+/气泡表情包/
+/*.png
+!/gallery.png

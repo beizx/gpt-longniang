@@ -1,0 +1,20 @@
+﻿内置 imagegen，透明底模式。动作参考 moves.png，表情参考「GPT龙娘·发呆.png」。
+
+Edit the reference animation atlas. Produce a replacement atlas of the EXACT same chibi girl in the SAME costume with the same proportions as the top left of input. Make a professional eight-frame walk and eight-frame flying animation. EXACTLY 16 equal sized characters in a 4 by 4 grid on transparent background, square whole canvas. One centered full body per cell. Clear transparent gaps between. No text, shadows, or gridlines. Fidelity and stability are extremely important. All sprites face RIGHT, clearly looking to the right in a 3/4 SIDE VIEW (near-profile). The same round sleepy violet-eyed face with tiny smile and OPEN EYES must be virtually IDENTICAL including hair shape, horns, flower and outfit in all 16 frames. Keep head matched, size and position consistent. Tiny frilly dress and shoes, lively arms and legs.
+First 2 rows together = ONE 8-frame walk cycle to RIGHT. Focus on animating the LEGS AND ARMS, one striped big boot well FORWARD, legs come together, knee up, boot swings out then other boot forward. Row 1: CONTACT front foot reaching forward, DOWN weight settling, PASSING feet close together bent knee, UP foot starting to reach. Row 2: same steps but opposite arm and foot now leading. Make feet share a common baseline, correct alternating steps.
+Last 2 rows together = one 8 frame FLY cycle forward toward the RIGHT, leaning forward like the second row in source, legs trailing, both arms reaching forward, same open eyes, very visible large lilac dragon wings in different positions of a complete flap cycle. Row 3: near wing raised high above her back, angled up, horizontal out behind, then angled slightly down. Row 4: near wing low pointing downward near boots, down behind, horizontal behind, then raised up toward head. The rest of her body must stay still. Absolutely no front-facing or sitting characters. No texts, no arrows, no trails, no ground. 4 rows of exactly 4.
+
+Edit the reference into ONE professional LINE sticker atlas of the same tiny chibi dragon girl. TRANSPARENT PNG, 4 columns x 3 rows exactly twelve separate kawaii emotes. Landscape ratio 4:3, perfectly evenly spaced square cells. Each sticker must be centered with a 10 percent clear margin inside its own cell. No text of any kind. NO outlines of cells, no boxes. Waist-up, very large face, white hair with a curved ahoge, lilac horns and flower knot clip, white frilly sleeves with violet bow. Bold near-black indigo ink, pastel accents, minimal shadows, expressive, funny & very readable at a tiny size. Deliberately different highly exaggerated meme faces and props. Reading order:
+1. doing a heart with both mitten hands and giant pink heart, affectionate blush
+2. wearing black pixel sunglasses, thumbs up, smiling
+3. wide eyed panic with two streams of cartoon waterfall tears
+4. sipping a big cup of brown boba through straw, deadpan
+5. furiously typing on tiny laptop with focused frown
+6. excited face with two gold star eyes, holding two gold cheerleading pom poms
+7. super angry steamed face cheeks puffed, orange flames behind head
+8. sleep wrapped like burrito in lilac blanket with moon
+9. shocked pale face, purple despair stripes, tiny dot eyes mouth agape
+10. cheeky wink with hand to side of mouth giggling
+11. gluttonously nibbling a huge chocolate chip cookie with crumbs
+12. triumphant happy V sign and small confetti.
+Preserve the recognizable cute face and outfit from source. No captions, letters, logos, writing, ground or backgrounds. Nothing cropped, nothing touching between stickers.
