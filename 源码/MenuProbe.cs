@@ -27,6 +27,44 @@ sealed partial class Pet {
             await Task.Delay(350);Expand(false);
             SizeChanged+=delegate{changes++;};
             CompositionTarget.Rendering+=Sample;
+            Popup();
+            var sources=probeMenu.Items.OfType<MenuItem>().Single(x=>(string)x.Header=="额度来源");
+            if(sources.Items.Count!=3)throw new Exception("额度菜单缺失");
+            probeMenu.IsOpen=false;
+            PickSource(1);
+            for(int i=0;i<250 && busy;i++)await Task.Delay(100);
+            if(accounts!=null || info==null || !info.Fresh || amount[0].Text!=info.windows[0].Percent)
+                throw new Exception("官方额度失败");
+            File.AppendAllText(log,"official ok\n");
+            PickSource(2);
+            for(int i=0;i<40 && readingPlus;i++)await Task.Delay(50);
+            if(Plus.Read()!=null && (accounts==null || duo.Visibility!=Visibility.Visible || info!=null))
+                throw new Exception("Codex++ 额度失败");
+            File.AppendAllText(log,"plus menu ok\n");
+            PickSource(0);
+            await Task.Delay(350);
+            if(ValidPair(null)!=null || ValidPair(new Limit[0])!=null)throw new Exception("自动回退异常");
+            Expand(false);
+            opt.Toss=true;opt.Pin=false;
+            CaptureArea();opt.X=work.Left+work.Width*.35;opt.Y=work.Top+work.Height*.54;Place();
+            await Task.Delay(160);changes=0;
+            holding=true;BeginDragSample();
+            CompositionTarget.Rendering-=DragFrame;
+            for(int i=1;i<=12;i++){
+                await Task.Delay(15);
+                UpdateDrag(grab+new Vector(i*22*dpi,-i*13*dpi),Seconds);
+            }
+            holding=false;moving=false;
+            if(!TryThrow())throw new Exception("快速甩出未触发");
+            double launch=Seconds,origin=opt.X;
+            int count=0;
+            while(action==Act.Throw && Seconds-launch<5){
+                await Task.Delay(25);count++;
+            }
+            gaps.Sort();
+            File.AppendAllText(log,string.Format("Throw elapsed={0:F2} frames={1} resizes={2} gap95={3:F1} end={4} dx={5:F0}\n",Seconds-launch,renders,changes,gaps.Count>0?gaps[(int)(gaps.Count*.95)]:0,action,opt.X-origin));
+            if(count<2 || action!=Act.Sit || changes!=0 || Math.Abs(opt.Y-limits.Bottom)>1)throw new Exception("甩出回弹检查失败");
+            StopAction();
             foreach(var kind in new[]{Act.Walk,Act.Fly,Act.Hop,Act.Sit}){
                 Popup();
                 var play=probeMenu.Items.OfType<MenuItem>().Single(x=>(string)x.Header=="做个动作");
@@ -61,11 +99,11 @@ sealed partial class Pet {
                 while((reaction!=n || beat<(n<6?3:1)) && Seconds-startAt<2)await Task.Delay(35);
                 if(!Speaking || reaction!=n || emoji.Source!=stickers[n] || gallery==null)
                     throw new Exception("点播失败 "+n);
-                if(n<6 && !propFrames.Skip(n*4).Take(4).Contains(dragon.Source))throw new Exception("道具失败 "+n);
+                if(!propFrames.Skip(n*8).Take(8).Contains(dragon.Source))throw new Exception("道具失败 "+n);
                 played++;
             }
             gallery.Close();
-            File.AppendAllText(log,"gallery tested="+played+" closed="+(gallery==null)+"\\n");
+            File.AppendAllText(log,"gallery tested="+played+" closed="+(gallery==null)+"\n");
         }catch(Exception e){File.AppendAllText(log,e.ToString());}
         Application.Current.Shutdown();
     }

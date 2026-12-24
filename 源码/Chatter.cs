@@ -38,7 +38,7 @@ sealed partial class Pet {
         new[]{"本龙宣布，现在下课。","小小王冠，刚好卡住龙角。"},
         new[]{"让我趴五分钟……","我的电量只剩一格。"},
         new[]{"我在看书，什么都没看见。"},
-        new[]{"这是个什么东西？"}
+        new[]{"DeepSeek 接的单，怎么又是我答？"}
     };
     readonly Canvas thought=new Canvas{Visibility=Visibility.Collapsed};
     readonly Border cloud=Box("#FFFEFF",26),dot=Box("#FFFEFF",9),smallDot=Box("#FFFEFF",6);
@@ -57,11 +57,14 @@ sealed partial class Pet {
             var pixels=new FormatConvertedBitmap(raw,PixelFormats.Bgra32,null,0);pixels.Freeze();return pixels;
         }
     }
-    static BitmapSource Cell(BitmapSource source,int x,int y,int side){
+    static BitmapSource Cell(BitmapSource source,int x,int y,int side,int matte=0){
         var pixels=new byte[side*side*4];
         source.CopyPixels(new Int32Rect(x,y,side,side),pixels,side*4,0);
         for(int p=3;p<pixels.Length;p+=4){
-            if(pixels[p]<20)pixels[p]=0;
+            int a=pixels[p];
+            if(a<20 || a<=matte)pixels[p]=0;
+            // Fade in the outline above the atlas haze, retaining antialiased edges.
+            else if(matte>0 && a<240)pixels[p]=(byte)((a-matte)*240/(240-matte));
         }
         var frame=BitmapSource.Create(side,side,96,96,PixelFormats.Bgra32,null,pixels,side*4);
         frame.Freeze();return frame;
@@ -150,13 +153,14 @@ sealed partial class Pet {
         int line=preview?0:Dice.Next(Quips[index].Length);
         if(line==lastLine[index])line=(line+1)%Quips[index].Length;
         lastLine[index]=line;
+        sentence.FontSize=index==25?12:14;
         sentence.Text=Quips[index][line];
         emoji.Source=stickers[index];
         bool show=requested || opt.Stickers;
         emoji.Visibility=show?Visibility.Visible:Visibility.Collapsed;
         emoji.Width=index==25?209:index==24?143:94;
-        emoji.Height=index>=24?141:94;
-        sentence.Visibility=index>=24 && show?Visibility.Collapsed:Visibility.Visible;
+        emoji.Height=index==25?110:index==24?141:94;
+        sentence.Visibility=index==24 && show?Visibility.Collapsed:Visibility.Visible;
         thought.Visibility=Visibility.Visible;
         ArrangeThought();
         if(!preview){
@@ -197,11 +201,18 @@ sealed partial class Pet {
             var seen=new HashSet<int>();
             for(int i=0;i<Titles.Length;i++){
                 int last=lastSticker;Say();
-                for(int step=0;step<Gestures[lastSticker].Length;step++)NextBeat();
+                if(Gestures[lastSticker].Distinct().Count()!=8 || Gestures[lastSticker].Length!=PoseTimes[lastSticker].Length)
+                    throw new Exception("动作帧数错误 "+lastSticker);
+                for(int step=0;step<Gestures[lastSticker].Length;step++){
+                    int pose=Gestures[lastSticker][step]-'0';
+                    if(dragon.Source==null || dragon.Source!=propFrames[lastSticker*8+pose])
+                        throw new Exception("动作帧不匹配 "+lastSticker);
+                    NextBeat();
+                }
                 if(reaction>=0)throw new Exception("动作未结束");
                 if(last==lastSticker || !seen.Add(lastSticker) || !Speaking || emoji.Source==null)
                     throw new Exception("表情轮换异常");
-                if(sentence.IsVisible && sentence.DesiredSize.Width+20>cloud.Width)throw new Exception("文字越界");
+                if(sentence.Visibility==Visibility.Visible && sentence.DesiredSize.Width+20>cloud.Width)throw new Exception("文字越界");
             }
         }
         Expand(true);if(Speaking)throw new Exception("额度被遮挡");

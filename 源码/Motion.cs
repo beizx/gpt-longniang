@@ -2,6 +2,7 @@
 using System.Diagnostics;
 using System.Reflection;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -15,7 +16,7 @@ sealed partial class Pet {
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     static extern bool SetWindowPos(IntPtr window,IntPtr after,int x,int y,int w,int h,uint flags);
     IntPtr native;
-    double anchorX,anchorY,deadline; int lastX,lastY;
+    double anchorX,anchorY; int lastX,lastY;
     readonly BitmapSource[] cycles=new BitmapSource[32];
     readonly Stopwatch clock=Stopwatch.StartNew();
     readonly BitmapSource[] poses=new BitmapSource[12];
@@ -26,6 +27,29 @@ sealed partial class Pet {
     int turns;
     double ox,oy,dx,dy,age,duration,previous,velX,velY;
     double sampleTime,prevX,prevY;
+    int strides;
+    // Nonuniform key times keep the weight on the supporting boot through toe-off.
+    static readonly double[] FootTimes={0,.105,.235,.355,.465,.55,.665,.835};
+    void WalkFrame(double t){
+        const double ramp=.115;
+        double tail=Math.Min(t,1-t);
+        double d=tail<ramp?.5*(tail-ramp/Math.PI*Math.Sin(tail*Math.PI/ramp)):tail-ramp*.5;
+        double progress=t<.5?d/(1-ramp):1-d/(1-ramp);
+        double phase=progress*strides*2;
+        int step=(int)phase;
+        double u=phase-step;
+        int index=0;
+        while(index<7 && u>=FootTimes[index+1])index++;
+        var sprite=cycles[(step%2)*8+index];
+        if(dragon.Source!=sprite)dragon.Source=sprite;
+        double size=Sizes[opt.Size];
+        double lift=Math.Sin(Math.PI*u);
+        double sway=Math.Sin(Math.PI*phase);
+        opt.X=ox+dx*progress;
+        opt.Y=oy-size*.021*lift*lift;
+        // The step's weight shifts over the planted leg before the free foot swings.
+        tilt.Angle=headingScale.ScaleX*(1.25*sway+.55*Math.Sin(2*Math.PI*u));
+    }
     double Seconds { get{return clock.Elapsed.TotalSeconds;} }
 
     void LoadActions(){
@@ -38,7 +62,8 @@ sealed partial class Pet {
                 int col=i%4,row=i/4;
                 int x=new[]{0,313,627,940}[col]+(set==0?4:3);
                 int y=(set==0?new[]{3,317,631,942}:new[]{12,324,639,951})[row];
-                cycles[set*16+i]=Cell(atlas,x,y,set==0?304:298);
+                // Only fly16 has a diffuse backdrop. Filter once when caching frames.
+                cycles[set*16+i]=set==0?Cell(atlas,x,y,304):Cell(atlas,x,y,298,matte:80);
             }
         }
         var transitions=Atlas("transitions");
@@ -47,7 +72,7 @@ sealed partial class Pet {
             if(i==5)x=375;
             turn[i]=Cell(transitions,x,new[]{9,372,727}[i/4],350);
         }
-        holdTimer.Tick+=delegate{holdTimer.Stop();previous=Seconds;age=duration-.32;deadline=0;CompositionTarget.Rendering+=RenderMotion;};
+        holdTimer.Tick+=delegate{holdTimer.Stop();previous=Seconds;age=duration-.32;CompositionTarget.Rendering+=RenderMotion;};
         SourceInitialized+=delegate{native=new System.Windows.Interop.WindowInteropHelper(this).Handle;};
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged+=delegate{
             if(!preview && !Dispatcher.HasShutdownStarted)
@@ -57,8 +82,7 @@ sealed partial class Pet {
     void RenderMotion(object sender,EventArgs e){
         if(!IsVisible || holding || inMenu || (!manual && NearPointer())){StopAction();return;}
         double now=Seconds;
-        if(now+.001<deadline)return;
-        deadline=Math.Max(deadline+1.0/60,now+.005);
+        if(now-previous<.001)return;
         double dt=Fit(now-previous,0,.065);previous=now;
         StepAction(dt);
     }
@@ -91,14 +115,7 @@ sealed partial class Pet {
         StopAction();
         Dismiss();
         manual=requested;
-        work=Area(Forms.Screen.PrimaryScreen);
-        foreach(var screen in Forms.Screen.AllScreens){
-            var r=Area(screen);
-            if(r.Contains(opt.X,opt.Y)){work=r;break;}
-        }
-        double size=Sizes[opt.Size];
-        limits=work;
-        limits.Inflate(-Math.Max(82,size/2+5),-((size+(opt.Badge?34:0))/2+10));
+        CaptureArea();
         if(limits.IsEmpty)return;
         Expand(false);
         motion.BeginAnimation(TranslateTransform.YProperty,null);
@@ -115,13 +132,13 @@ sealed partial class Pet {
             if(oy+vertical<limits.Top+50 || oy+vertical>limits.Bottom)vertical=-vertical;
             dy=Fit(oy+vertical,limits.Top,limits.Bottom)-oy;
         }
-        duration=kind==Act.Walk?Math.Max(1.6,Math.Abs(dx)/83):
+        strides=Math.Max(1,(int)Math.Round(Math.Abs(dx)/(Sizes[opt.Size]*.59)));
+        duration=kind==Act.Walk?Math.Max(1.05,Math.Max(strides*.72,Math.Abs(dx)/Fit(Sizes[opt.Size]*.64,74,125))):
                  kind==Act.Fly?Math.Max(1.8,Math.Abs(dx)/145):kind==Act.Hop?1.3:kind==Act.Sit?3.2:5;
         if(kind==Act.Walk || kind==Act.Fly)headingScale.ScaleX=sign;
         if(kind==Act.Walk || kind==Act.Fly)duration+=.48;
-        anchorX=ox-Left;anchorY=oy-Top;
-        lastX=lastY=int.MinValue;
-        deadline=previous=Seconds;
+        CaptureAnchor();
+        previous=Seconds;
         StepAction(0);
         if(!preview)CompositionTarget.Rendering+=RenderMotion;
     }
@@ -132,18 +149,19 @@ sealed partial class Pet {
         if(action==Act.Walk || action==Act.Fly){
             bool fly=action==Act.Fly;
             double t=Fit((age-.24)/(duration-.48),0,1);
-            const double ramp=.10;
-            double p=(t<ramp?t*t/(2*ramp):t>1-ramp?1-ramp-(1-t)*(1-t)/(2*ramp):t-ramp/2)/(1-ramp);
-            opt.X=ox+dx*p;opt.Y=oy+dy*p;
+            if(fly){
+                const double ramp=.10;
+                double p=(t<ramp?t*t/(2*ramp):t>1-ramp?1-ramp-(1-t)*(1-t)/(2*ramp):t-ramp/2)/(1-ramp);
+                opt.X=ox+dx*p;opt.Y=oy+dy*p;
+            }else if(edge<.24){
+                opt.X=ox+(t>=1?dx:0);opt.Y=oy;
+            }
             if(edge<.24){
                 int step=(int)Fit(edge/.06,0,3);
                 Transition(fly?4+step:step);
+                if(!fly)tilt.Angle=0;
             }else if(!fly){
-                // Whole strides finish on a planted foot. The head bobs twice per cycle.
-                double phase=p*16*Math.Max(2,Math.Round(Math.Abs(dx)/Fit(Sizes[opt.Size]*.325,43,60)));
-                int i=(int)phase%16;
-                if(dragon.Source!=cycles[i])dragon.Source=cycles[i];
-                opt.Y-=2.4*Math.Pow(Math.Sin(phase*Math.PI/8),2);
+                WalkFrame(t);
             }else{
                 double wingPhase=t*Math.Max(2,Math.Round((duration-.48)*1.75));
                 int index=16+(int)(wingPhase*16)%16;
@@ -174,6 +192,7 @@ sealed partial class Pet {
             // Integrate gravity in small steps. Each impact loses energy.
             while(dt>0){
                 double h=Math.Min(.009,dt);dt-=h;
+                velX*=Math.Exp(-.51*h);
                 velY+=1750*h;
                 opt.X+=velX*h;opt.Y+=velY*h;
                 if(opt.X<limits.Left || opt.X>limits.Right){
@@ -189,7 +208,10 @@ sealed partial class Pet {
                     velY*=-.43;velX*=.68;
                 }
             }
-            if(action==Act.Throw)Frame(velY<0?9:10);
+            if(action==Act.Throw){
+                Frame(velY<0?9:10);
+                tilt.Angle=Fit(velX*.009,-13,13);
+            }else tilt.Angle=0;
         }
         MoveSprite();
         if(age>=duration)StopAction();
@@ -200,30 +222,106 @@ sealed partial class Pet {
         holdTimer.Stop();
         if(action==Act.Hop || action==Act.Walk)opt.Y=oy;
         MoveSprite();
-        action=Act.Rest;headingScale.ScaleX=1;
+        action=Act.Rest;headingScale.ScaleX=1;tilt.Angle=0;
         nextWalk=DateTime.Now.AddSeconds(Dice.Next(12,26));
         nextFloat=DateTime.Now.AddSeconds(7);
         Choose();Save();
         if(opt.Pin && !preview && IsVisible)Expand(true);
     }
-    void BeginDragSample(){
-        sampleTime=Seconds;prevX=opt.X;prevY=opt.Y;velX=velY=0;
+    void CaptureArea(){
+        work=Area(Forms.Screen.PrimaryScreen);
+        foreach(var screen in Forms.Screen.AllScreens){
+            var r=Area(screen);
+            if(r.Contains(opt.X,opt.Y)){work=r;break;}
+        }
+        double size=Sizes[opt.Size];
+        limits=work;
+        limits.Inflate(-Math.Max(82,size/2+5),-((size+(opt.Badge?34:0))/2+10));
     }
-    void SampleDrag(){
-        double now=Seconds,dt=now-sampleTime;
-        if(dt<.012)return;
-        double blend=dt>.085?1:.65;
-        velX=velX*(1-blend)+blend*(opt.X-prevX)/dt;
-        velY=velY*(1-blend)+blend*(opt.Y-prevY)/dt;
-        prevX=opt.X;prevY=opt.Y;sampleTime=now;
+    void CaptureAnchor(){
+        // WPF Left/Top may still reflect the preceding native window position.
+        anchorX=Canvas.GetLeft(dragon)+dragon.Width*.5;
+        anchorY=Canvas.GetTop(dragon)+(dragon.Height+(opt.Badge?34:0))*.5;
+        lastX=lastY=int.MinValue;
+    }
+    static Point Pointer(){
+        var p=Forms.Cursor.Position;
+        return new Point(p.X,p.Y);
+    }
+    void BeginDragSample(){
+        grab=Pointer();startX=opt.X;startY=opt.Y;
+        CaptureArea();CaptureAnchor();
+        sampleTime=Seconds;prevX=startX;prevY=startY;velX=velY=0;
+        CompositionTarget.Rendering+=DragFrame;
+    }
+    void DragFrame(object sender,EventArgs e){
+        if(holding)UpdateDrag(Pointer(),Seconds);
+    }
+    void UpdateDrag(Point cursor,double now){
+        var delta=(cursor-grab)/dpi;
+        if(!moving && delta.Length<4){sampleTime=now;return;}
+        if(!moving){moving=true;Expand(false);}
+        opt.X=startX+delta.X;opt.Y=startY+delta.Y;
+        // Sample raw movement before clamping, so a fast flick at the edge still bounces.
+        double dt=now-sampleTime;
+        if(dt>=.004){
+            double weight=1-Math.Exp(-dt/.026);
+            velX+=((opt.X-prevX)/dt-velX)*weight;
+            velY+=((opt.Y-prevY)/dt-velY)*weight;
+            prevX=opt.X;prevY=opt.Y;sampleTime=now;
+        }
+        if(!work.Contains(opt.X,opt.Y)){
+            var screen=Forms.Screen.FromPoint(new System.Drawing.Point((int)(opt.X*dpi),(int)(opt.Y*dpi)));
+            var area=Area(screen);
+            if(area!=work && area.Contains(opt.X,opt.Y))CaptureArea();
+        }
+        MoveSprite();
+    }
+    void EndDrag(bool released){
+        CompositionTarget.Rendering-=DragFrame;
+        if(released)UpdateDrag(Pointer(),Seconds);
+        holding=false;
+        if(dragon.IsMouseCaptured)dragon.ReleaseMouseCapture();
+        Press(false);
+        if(!moving){if(released)Touch();return;}
+        moving=false;
+        if(released && TryThrow())return;
+        Place();Save();React(2,2);
+        if(opt.Pin)Expand(true);
     }
     bool TryThrow(){
-        if(!opt.Toss || Seconds-sampleTime>.085 || velX*velX+velY*velY<650*650)return false;
-        velX=Fit(velX*.78,-1550,1550);velY=Fit(velY*.78,-1350,1200);
-        StartAction(Act.Throw,true);return true;
+        double speed=Math.Sqrt(velX*velX+velY*velY);
+        if(!opt.Toss || Seconds-sampleTime>.085 || speed<540)return false;
+        double scale=Math.Min(.86,2150/speed);
+        velX*=scale;velY*=scale;
+        StartAction(Act.Throw,true);return action==Act.Throw;
     }
     void TestMotion(){
+        for(int i=16;i<cycles.Length;i++){
+            var frame=cycles[i];
+            int side=frame.PixelWidth;
+            var pixels=new byte[side*side*4];
+            frame.CopyPixels(pixels,side*4,0);
+            int solid=0;
+            for(int n=0;n<side*side;n++){
+                byte alpha=pixels[4*n+3];
+                if(alpha==0)continue;
+                if(n%side<4 || n%side>=side-4 || n/side<4 || n/side>=side-4)
+                    throw new Exception("飞行帧边缘不透明 "+(i-16));
+                if(alpha>=240)solid++;
+            }
+            if(solid<side*side/4)throw new Exception("飞行帧主体缺失 "+(i-16));
+        }
         double x=opt.X,y=opt.Y;
+        opt.X=320;opt.Y=360;startX=prevX=opt.X;startY=prevY=opt.Y;grab=new Point(0,0);
+        CaptureArea();CaptureAnchor();
+        sampleTime=Seconds;velX=velY=0;
+        for(int j=1;j<=10;j++)UpdateDrag(new Point(j*3*dpi,0),sampleTime+.02);
+        if(TryThrow())throw new Exception("慢拖误甩");
+        UpdateDrag(new Point(100*dpi,0),sampleTime+.03);
+        for(int j=0;j<8;j++)UpdateDrag(new Point(100*dpi,0),sampleTime+.02);
+        if(TryThrow())throw new Exception("停住后误甩");
+        moving=false;
         foreach(var screen in Forms.Screen.AllScreens){
             var area=Area(screen);
             foreach(Act a in new[]{Act.Walk,Act.Fly,Act.Hop,Act.Sit,Act.Throw}){

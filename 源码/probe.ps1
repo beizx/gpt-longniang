@@ -10,14 +10,14 @@ $flags=@('/nologo','/target:winexe','/optimize+','/main:Runner','/codepage:65001
 foreach($a in 'WindowsBase','PresentationCore','PresentationFramework','UIAutomationProvider','UIAutomationTypes'){$flags+="/r:$fw\WPF\$a.dll"}
 $i=0
 foreach($name in '发呆','招手','星星眼','打盹','委屈','气鼓鼓'){$flags+="/resource:..\表情包\GPT龙娘·$name.png,pet$i";$i++}
-foreach($n in 'moves','walk16','fly16','transitions','hearts','cheer'){$flags+="/resource:$n.png,$n"}
+foreach($n in 'moves','walk16','fly16','transitions','hearts','cheer','action0','action1','action2','action3','action4','unmask','between0','between1','between2','between3','between4','between5','between6','between7'){$flags+="/resource:$n.png,$n"}
 for($j=0;$j -lt 26;$j++){
     $name=Get-ChildItem '..\气泡表情包' -Filter ("{0:00}·*.png" -f ($j+1)) | Select-Object -First 1 -ExpandProperty Name
     $flags+="/resource:..\气泡表情包\$name,sticker$j"
 }
-& "$fw\csc.exe" @flags "$work\probePet.cs" MenuProbe.cs Motion.cs Quota.cs Chatter.cs Reactions.cs Gallery.cs
+& "$fw\csc.exe" @flags "$work\probePet.cs" MenuProbe.cs Motion.cs Quota.cs Plus.cs Chatter.cs Reactions.cs Gallery.cs
 if($LASTEXITCODE){throw '编译失败'}
 [IO.File]::WriteAllText("$work\results.txt","")
 $process=Start-Process "$work\probe.exe" -WindowStyle Hidden -PassThru
-if(!$process.WaitForExit(27000)){throw '菜单测试超时'}
+if(!$process.WaitForExit(65000)){throw '菜单测试超时'}
 Get-Content "$work\results.txt"

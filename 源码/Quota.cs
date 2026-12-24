@@ -6,6 +6,7 @@ using System.Linq;
 using System.Web.Script.Serialization;
 
 internal sealed class Limit {
+    internal long observed;
     public string label { get; set; }
     public int minutes { get; set; }
     public double? remaining { get; set; }
@@ -55,32 +56,95 @@ internal sealed class Snapshot {
 
 internal static class Feed {
     internal static readonly string Local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-    static readonly string FileName=Path.Combine(Local,@"GPTNiangUsage\state\status.json");
-    static readonly string Plugin=Path.Combine(Local,@"Programs\GPT-Niang\GPT娘额度挂件\gpt-niang-usage");
-    internal static bool Installed {get {return File.Exists(Path.Combine(Plugin,@"runtime\control.mjs"));}}
-    public static Snapshot Read() {
-        try {
-            using(var f=File.Open(FileName,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete))
-            using(var reader=new StreamReader(f,Encoding.UTF8))
-                return f.Length>65536 ? null : Snapshot.Parse(reader.ReadToEnd());
-        } catch {return null;}
-    }
-    // Use the installed plugin's single worker, including when the original widget is closed.
-    public static bool Query() {
-        try {
-            var config=new JavaScriptSerializer().DeserializeObject(File.ReadAllText(Path.Combine(Plugin,"installation.json"))) as System.Collections.Generic.Dictionary<string,object>;
-            string node=(string)config["nodePath"];
-            if(!Installed || !Path.IsPathRooted(node) || !File.Exists(node) ||
-               !string.Equals(Path.GetFileName(node),"node.exe",StringComparison.OrdinalIgnoreCase)) return false;
-            var start=new ProcessStartInfo(node,"\""+Path.Combine(Plugin,@"runtime\control.mjs")+"\" query"){
-                CreateNoWindow=true, UseShellExecute=false,WorkingDirectory=Plugin,
-                RedirectStandardOutput=true,RedirectStandardError=true
+    static string cached;
+    static string Resolve(){
+        if(File.Exists(cached))return cached;
+        var env=Environment.GetEnvironmentVariable("CODEX_APP_RUNTIME_CLI_PATH");
+        if(!string.IsNullOrEmpty(env) && Path.IsPathRooted(env) && Path.GetFileName(env).Equals("codex.exe",StringComparison.OrdinalIgnoreCase) && File.Exists(env))return cached=env;
+        // Explorer and Startup shortcuts do not inherit the Codex developer shell's PATH.
+        var ps=Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe");
+        if(File.Exists(ps)){
+            var start=new ProcessStartInfo(ps,"-NoProfile -NonInteractive -Command \"(Get-AppxPackage OpenAI.Codex | Select-Object -First 1).InstallLocation\""){
+                UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true
             };
             using(var p=Process.Start(start)){
-                p.BeginOutputReadLine();p.BeginErrorReadLine();
-                if(!p.WaitForExit(55000)){p.Kill();return false;}
-                return p.ExitCode==0;
+                p.BeginErrorReadLine();
+                if(!p.WaitForExit(7000))p.Kill();
+                else{
+                    string location=p.StandardOutput.ReadToEnd().Trim();
+                    if(Path.IsPathRooted(location)){
+                        string app=Path.Combine(location,@"app\resources\codex.exe");
+                        if(File.Exists(app))return cached=app;
+                    }
+                }
             }
-        } catch {return false;}
+        }
+        foreach(string dir in (Environment.GetEnvironmentVariable("PATH")??"").Split(';')){
+            string path=dir.Trim().Trim('"');
+            if(!Path.IsPathRooted(path))continue;
+            foreach(string suffix in new[]{@"codex.exe",@"node_modules\@openai\codex\node_modules\@openai\codex-win32-x64\vendor\x86_64-pc-windows-msvc\codex\codex.exe"}){
+                string cli=Path.Combine(path,suffix);
+                if(File.Exists(cli))return cached=cli;
+            }
+        }
+        return null;
+    }
+    sealed class Window {
+        public int windowDurationMins {get;set;}
+        public double? usedPercent {get;set;}
+        public long? resetsAt {get;set;}
+    }
+    sealed class Rates {
+        public Window primary {get;set;}
+        public Window secondary {get;set;}
+        public string planType {get;set;}
+    }
+    sealed class Payload {public Rates rateLimits {get;set;}}
+    sealed class Reply {public int? id {get;set;} public Payload result {get;set;}}
+    static Snapshot FromRates(Rates limits){
+        if(limits==null)return null;
+        var windows=new[]{limits.primary,limits.secondary}.Where(w=>w!=null && w.usedPercent>=0 && w.windowDurationMins>0)
+            .OrderBy(w=>w.windowDurationMins).Select(w=>new Limit{
+                label=w.windowDurationMins==300?"5 小时":w.windowDurationMins==10080?"每周":
+                    w.windowDurationMins%1440==0?w.windowDurationMins/1440+" 天":w.windowDurationMins+" 分钟",
+                minutes=w.windowDurationMins,remaining=Math.Max(0,100-w.usedPercent.Value),resetsAt=w.resetsAt
+            }).ToArray();
+        return windows.Length==0?null:new Snapshot{ok=true,queryOk=true,windows=windows,
+            planLabel=limits.planType,observedAt=(long)(DateTime.UtcNow-Snapshot.Epoch).TotalMilliseconds};
+    }
+    // Let the official client handle login, without reading or exporting credentials.
+    public static Snapshot Query(){
+        try{
+            var cli=Resolve();
+            if(cli==null)return null;
+            var start=new ProcessStartInfo(cli,"app-server --listen stdio://"){
+                WorkingDirectory=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardInput=true,
+                StandardOutputEncoding=Encoding.UTF8,RedirectStandardError=true
+            };
+            using(var p=Process.Start(start)){
+                try{
+                    p.BeginErrorReadLine();
+                    var json=new JavaScriptSerializer();
+                    p.StandardInput.WriteLine("{\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"gpt_longniang\",\"title\":\"GPT Longniang\",\"version\":\"1.1.0\"}}}");
+                    var clock=Stopwatch.StartNew();
+                    while(clock.ElapsedMilliseconds<20000){
+                        var read=p.StandardOutput.ReadLineAsync();
+                        if(!read.Wait(Math.Max(1,20000-(int)clock.ElapsedMilliseconds)) || read.Result==null)break;
+                        var reply=json.Deserialize<Reply>(read.Result);
+                        if(reply==null || !reply.id.HasValue)continue;
+                        if(reply.id==1){
+                            p.StandardInput.WriteLine("{\"method\":\"initialized\"}");
+                            p.StandardInput.WriteLine("{\"id\":2,\"method\":\"account/rateLimits/read\",\"params\":{}}");
+                        }else if(reply.id==2)return reply.result==null?null:FromRates(reply.result.rateLimits);
+                    }
+                }finally{
+                    if(!p.HasExited){
+                        try{p.StandardInput.Close();}finally{if(!p.WaitForExit(1300))p.Kill();}
+                    }
+                }
+            }
+        }catch(Exception){return null;}
+        return null;
     }
 }

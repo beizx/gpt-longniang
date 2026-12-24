@@ -17,7 +17,7 @@ using Forms=System.Windows.Forms;
 sealed class Options {
     public double X,Y;
     public int Size=1, Face=-1;
-    public int Chat=2;
+    public int Chat=2, QuotaSource; // 0 auto, 1 official, 2 Codex++
     public bool Stickers=true;
     public bool Positioned, Top=true, Badge=true, Pin, Motion=true, Roam=true, Toss=true;
 }
@@ -86,14 +86,16 @@ sealed partial class Pet : Window {
         refresh.MouseLeave+=delegate{refresh.Background=Paint("#EDE5FC");};
         refresh.MouseLeftButtonUp+=delegate{Query();hideAt=DateTime.Now.AddSeconds(9);};
         At(panel,refresh,230,11,26,26);
+        At(panel,single,0,0);
+        At(panel,duo,18,43,238,106);
         for(int i=0;i<2;i++){
             int y=46+i*53;
-            At(panel,name[i]=Label("",13,Ink,true),18,y+3,59);
-            At(panel,when[i]=Label("",11.5,Muted),77,y+4,125);
-            At(panel,amount[i]=Label("",17,ColorsByLimit[i],true),201,y-2,53);
+            At(single,name[i]=Label("",13,Ink,true),18,y+3,59);
+            At(single,when[i]=Label("",11.5,Muted),77,y+4,125);
+            At(single,amount[i]=Label("",17,ColorsByLimit[i],true),201,y-2,53);
             amount[i].TextAlignment=TextAlignment.Right;
-            At(panel,rail[i]=Box("#EEEAF6",4),18,y+28,236,7);
-            At(panel,fill[i]=Box("#FFFFFF",4),18,y+28,236,7);
+            At(single,rail[i]=Box("#EEEAF6",4),18,y+28,236,7);
+            At(single,fill[i]=Box("#FFFFFF",4),18,y+28,236,7);
         }
         At(panel,status,18,150,174);
         var pin=Label("",11,"#7651BE",true);pin.Cursor=Cursors.Hand;
@@ -106,13 +108,16 @@ sealed partial class Pet : Window {
     }
     static Brush Gradient(string a,string b){return new LinearGradientBrush(Paint(a).Color,Paint(b).Color,0);}
     void Draw(){
+        if(accounts!=null){ShowPair();return;}
+        duo.Visibility=Visibility.Collapsed;single.Visibility=Visibility.Visible;
         var q=info;
         bool fresh=q!=null && q.Fresh;
-        string hint=!Feed.Installed?"未找到 GPT 娘插件":busy?"正在更新…":failed?"刷新失败，稍后重试":q==null?"等待插件返回额度":!fresh?"缓存已过期":q.windows.Any(w=>w.Expired)?"重置后待刷新":"更新于 "+q.Time.ToString("HH:mm");
+        string hint=opt.QuotaSource==2?(readingPlus?"正在读取 Codex++":"暂无 Codex++ 双号记录"):
+            busy?"正在更新…":failed?"请检查 Codex 登录和网络":q==null?"等待 Codex 官方版":!fresh?"缓存已过期":q.windows.Any(w=>w.Expired)?"重置后待刷新":"更新于 "+q.Time.ToString("HH:mm");
         string key=hint+(q==null?"":q.observedAt.ToString()+string.Join("",q.windows.Select(w=>w.When+w.Percent)));
         if(key==lastRender)return;
         lastRender=key;
-        heading.Text="GPT 剩余额度"+(q==null||string.IsNullOrEmpty(q.planLabel)?"":"  ·  "+q.planLabel);
+        heading.Text=(opt.QuotaSource==2?"Codex++":"Codex 官方版")+(q==null||string.IsNullOrEmpty(q.planLabel)?"":"  ·  "+q.planLabel);
         status.Text=hint;
         var row=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
         for(int i=0;i<2;i++){
@@ -137,23 +142,35 @@ sealed partial class Pet : Window {
         badge.ToolTip="GPT 剩余额度  ·  "+hint+"\n单击查看重置时间，右键设置";
         tray.Text="GPT龙娘  ·  "+(fresh?string.Join("   ",q.windows.Select(w=>w.ShortName+" "+w.Percent)):hint);
     }
+    int sourceVersion;
+    void PickSource(int source){
+        opt.QuotaSource=source;sourceVersion++;lastRender="";
+        busy=failed=readingPlus=false;accounts=null;info=null;
+        nextQuery=nextPlus=DateTime.MinValue;
+        Draw();Expand(true);Query();
+    }
     void Query(){
-        if(busy || preview)return;
+        if(preview)return;
+        RefreshPlus();
+        if(busy || opt.QuotaSource==2)return;
+        int version=sourceVersion;
         busy=true;Draw();
-        System.Threading.Tasks.Task.Factory.StartNew<bool>(Feed.Query).ContinueWith(t=>{
+        System.Threading.Tasks.Task.Run(new Func<Snapshot>(Feed.Query)).ContinueWith(t=>{
             if(Dispatcher.HasShutdownStarted)return;
             Dispatcher.BeginInvoke(new Action(delegate{
-                busy=false;failed=t.IsFaulted || !t.Result;info=Feed.Read();
-                nextQuery=DateTime.Now.AddSeconds(65);Draw();
+                if(version!=sourceVersion)return;
+                busy=false;failed=t.IsFaulted || t.Result==null;
+                info=failed?null:t.Result;
+                nextQuery=DateTime.Now.AddSeconds(failed?60:100);Draw();
             }));
         });
     }
     void Tick(){
         DateTime now=DateTime.Now;
-        if(now>=nextCheck){
-            nextCheck=now.AddSeconds(3);info=Feed.Read();
-            if(now>=nextQuery && (info==null || !info.Fresh || (now-info.Time).TotalSeconds>=95 || info.windows.Any(w=>w.Expired))) Query();
-            if(failed && info!=null && (now-info.Time).TotalSeconds<45)failed=false;
+        if(now>=nextPlus && !holding)RefreshPlus();
+        if(now>=nextCheck && !holding && action==Act.Rest){
+            nextCheck=now.AddSeconds(3);
+            if(opt.QuotaSource!=2 && now>=nextQuery)Query();
             Draw();
         }
         if(opt.Motion && IsVisible && !holding && action==Act.Rest && reaction<0 && now>=nextFloat)Float();
@@ -188,7 +205,7 @@ sealed partial class Pet : Window {
         if(!opt.Motion || preview)return;
         nextFloat=DateTime.Now.AddSeconds(Dice.Next(13,20));
         var a=new DoubleAnimation(0,-4,TimeSpan.FromSeconds(1.45)){AutoReverse=true,FillBehavior=FillBehavior.Stop,EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut}};
-        Timeline.SetDesiredFrameRate(a,18);motion.BeginAnimation(TranslateTransform.YProperty,a);
+        motion.BeginAnimation(TranslateTransform.YProperty,a);
     }
     void Press(bool down){
         if(!opt.Motion)return;
@@ -234,7 +251,7 @@ sealed partial class Pet : Window {
         At(stage,thought,cx-Left,cy-Top,CW,CH);
         if(Speaking)ArrangeThought();
         At(stage,dragon,tx-s/2-Left,ty-Top,s,s);
-        At(stage,badge,tx-74-Left,ty+s+2-Top,148,30);
+        At(stage,badge,tx-74-Left,ty+s-Top,148,34);
         badge.Visibility=opt.Badge?Visibility.Visible:Visibility.Collapsed;
     }
     void Save(){
@@ -250,7 +267,7 @@ sealed partial class Pet : Window {
         else Dispatcher.BeginInvoke(DispatcherPriority.Background,play);
     }
     void Popup(){
-        if(inMenu)return;
+        if(inMenu || holding)return;
         StopAction();Dismiss();inMenu=true;
         var menu=new ContextMenu{FontFamily=FontFamily,FontSize=13,Placement=System.Windows.Controls.Primitives.PlacementMode.MousePoint};
         menu.Closed+=delegate{
@@ -258,6 +275,13 @@ sealed partial class Pet : Window {
             var playNext=queuedMove;queuedMove=null;
             if(playNext!=null)Dispatcher.BeginInvoke(DispatcherPriority.Background,playNext);
         };
+        var sources=Item("额度来源",false,null);
+        var names=new[]{"自动（优先 Codex++ 双号）","Codex 官方版","Codex++ 双号"};
+        for(int i=0;i<names.Length;i++){
+            int source=i;
+            sources.Items.Add(Item(names[i],opt.QuotaSource==i,delegate{PickSource(source);}));
+        }
+        menu.Items.Add(sources);
         menu.Items.Add(Item("刷新 GPT 额度",false,delegate{Expand(true);Query();}));
         menu.Items.Add(Item("显示脚下额度",opt.Badge,delegate{opt.Badge=!opt.Badge;Place();}));
         AddChatterMenu(menu);
@@ -306,6 +330,7 @@ sealed partial class Pet : Window {
         React(taps>=3?5:taps==2?2:1,3);
         idleAt=now.AddSeconds(60);
         if(opt.Pin || taps>1 || card.Visibility!=Visibility.Visible)Expand(true);else Expand(false);
+        if(accounts!=null)RefreshPlus();
         if((info==null || !info.Fresh) && now>=nextQuery)Query();
     }
     void Connect(){
@@ -320,29 +345,24 @@ sealed partial class Pet : Window {
         dragon.MouseEnter+=delegate{if(!holding && action==Act.Rest && DateTime.Now>faceUntil)React(2,2);};
         dragon.MouseLeftButtonDown+=delegate{
             StopAction();Dismiss();nextWalk=DateTime.Now.AddSeconds(14);
-            grab=PointToScreen(Mouse.GetPosition(this));startX=opt.X;startY=opt.Y;
-            BeginDragSample();
-            holding=dragon.CaptureMouse();moving=false;Press(true);
+            holding=dragon.CaptureMouse();moving=false;
+            if(holding){BeginDragSample();Press(true);}
         };
-        dragon.MouseMove+=delegate{
+        dragon.LostMouseCapture+=delegate{
             if(!holding)return;
-            var delta=(PointToScreen(Mouse.GetPosition(this))-grab)/dpi;
-            if(!moving && delta.Length<4)return;
-            moving=true;opt.X=startX+delta.X;opt.Y=startY+delta.Y;Place();
-            SampleDrag();
+            EndDrag(false);
         };
-        dragon.LostMouseCapture+=delegate{holding=false;Press(false);};
         dragon.MouseLeftButtonUp+=delegate{
             if(!holding)return;
-            dragon.ReleaseMouseCapture();
-            if(moving){Save();if(!TryThrow())React(2,2);}else Touch();
+            EndDrag(true);
         };
         badge.MouseLeftButtonUp+=delegate{Touch();};
         MouseWheel+=(sender,e)=>{
-            StopAction();
+            if(holding)return;
+            StopAction();Dismiss();
             opt.Size=(int)Fit(opt.Size+Math.Sign(e.Delta),0,Sizes.Length-1);Place();Save();
         };
-        Closed+=delegate{timer.Stop();StopAction();tray.Visible=false;tray.Dispose();Save();};
+        Closed+=delegate{CompositionTarget.Rendering-=DragFrame;timer.Stop();StopAction();tray.Visible=false;tray.Dispose();Save();};
         timer.Tick+=delegate{Tick();};
         timer.Start();
     }
@@ -366,7 +386,10 @@ sealed partial class Pet : Window {
         dragon.RenderTransformOrigin=new Point(.5,1);dragon.RenderTransform=group;
         RenderOptions.SetBitmapScalingMode(dragon,BitmapScalingMode.HighQuality);
         dragon.Effect=new DropShadowEffect{ShadowDepth=2,BlurRadius=5,Opacity=.28,Color=Paint("#362146").Color};
-        LoadActions();SetupReaction();MakePanel();MakeThought();Choose();Float();info=Feed.Read();Draw();Expand(true);
+        LoadActions();SetupReaction();MakePanel();MakeThought();Choose();Float();
+        opt.QuotaSource=(int)Fit(opt.QuotaSource,0,2);
+        if(opt.QuotaSource!=1)accounts=ValidPair(Plus.Read());
+        Draw();Expand(true);
         SourceInitialized+=delegate{
             dpi=PresentationSource.FromVisual(this).CompositionTarget.TransformToDevice.M11;
             dragon.CacheMode=new BitmapCache(dpi);
@@ -383,7 +406,7 @@ sealed partial class Pet : Window {
         using(var f=File.Create(filename))file.Save(f);
     }
     void Check(){
-        TestMotion();
+        accounts=null;Draw();TestMotion();
         TestChat();
         if(info==null || !info.Fresh)throw new Exception("未获得额度");
         if(amount[0].Text!=info.windows[0].Percent)throw new Exception("显示异常");
@@ -408,12 +431,13 @@ sealed partial class Pet : Window {
             if(args.Length==2 && args[0]=="--gallery"){new Pet(true).GalleryPreview(args[1]);return 0;}
             if(args.Length==1 && args[0]=="--stickers"){ExportStickers();return 0;}
             if(args.Length==2 && args[0]=="--bubble"){
-                var demo=new Pet(true);demo.Place();demo.Say(25,true);demo.NextBeat();demo.NextBeat();demo.RenderPreview(args[1]);return 0;
+                var demo=new Pet(true);demo.Place();demo.Say(25,true);for(int j=0;j<4;j++)demo.NextBeat();demo.RenderPreview(args[1]);return 0;
             }
             if(args.Length==2 && args[0]=="--preview"){new Pet(true).RenderPreview(args[1]);return 0;}
             if(args.Length==1 && args[0]=="--check"){
-                if(!Feed.Query())throw new Exception("刷新失败");
-                var app=new Pet(true);app.Place();app.Check();return 0;
+                var app=new Pet(true);
+                app.info=Feed.Query();
+                app.Place();app.Check();return 0;
             }
             bool first;
             using(var single=new Mutex(true,@"Local\GPTLongniang_Desktop_Pet",out first))

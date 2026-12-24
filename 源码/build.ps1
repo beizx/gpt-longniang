@@ -36,7 +36,7 @@ for($i=0;$i -lt 6;$i++){
         $icon.Write($data.ToArray());$icon.Dispose();$data.Dispose()
     }
 }
-$cs='Pet.cs','Quota.cs','Motion.cs','Chatter.cs','Reactions.cs','Gallery.cs'
+$cs='Pet.cs','Quota.cs','Plus.cs','Motion.cs','Chatter.cs','Reactions.cs','Gallery.cs'
 $bake=$arguments | Where-Object {$_ -notlike '/out:*'}
 $bake+='/out:..\atlas.build.exe'
 & "$framework\csc.exe" @bake /resource:emotes.png,emotes /resource:emotes2.png,emotes2 /resource:book.png,book /resource:whale.png,whale @cs
@@ -48,6 +48,6 @@ for($j=0;$j -lt 26;$j++){
     $name=Get-ChildItem '..\气泡表情包' -Filter ("{0:00}·*.png" -f ($j+1)) | Select-Object -First 1 -ExpandProperty Name
     $arguments+="/resource:..\气泡表情包\$name,sticker$j"
 }
-foreach($atlas in 'moves','walk16','fly16','transitions','hearts','cheer'){$arguments+="/resource:$atlas.png,$atlas"}
+foreach($atlas in 'moves','walk16','fly16','transitions','hearts','cheer','action0','action1','action2','action3','action4','unmask','between0','between1','between2','between3','between4','between5','between6','between7'){$arguments+="/resource:$atlas.png,$atlas"}
 & "$framework\csc.exe" @arguments @cs
 if($LASTEXITCODE){throw '编译失败'}
