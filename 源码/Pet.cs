@@ -194,10 +194,12 @@ sealed partial class Pet : Window {
     }
     void React(int face,double seconds){mood=face;faceUntil=DateTime.Now.AddSeconds(seconds);Choose();}
     void Expand(bool open){
-        if(open){StopAction();Dismiss();if(IsLoaded)Place();}
+        if(open){StopAction();Dismiss();}
         hideAt=DateTime.Now.AddSeconds(8);
-        if(open==(card.Visibility==Visibility.Visible))return;
+        bool changed=open!=(card.Visibility==Visibility.Visible);
         card.Visibility=open?Visibility.Visible:Visibility.Collapsed;
+        if(IsLoaded && (open || (changed && !holding)))Place();
+        if(!changed)return;
         if(open && !preview && opt.Motion)card.BeginAnimation(OpacityProperty,new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(170)));
     }
     void Float(){
@@ -220,7 +222,7 @@ sealed partial class Pet : Window {
         var r=screen.WorkingArea;
         return new Rect(r.Left/dpi,r.Top/dpi,r.Width/dpi,r.Height/dpi);
     }
-    void Place(bool home=false){
+    void Place(bool home=false,bool bubble=false){
         double s=Sizes[opt.Size], h=s+(opt.Badge?34:0);
         var area=action!=Act.Rest?work:Area(Forms.Screen.PrimaryScreen);
         if(action!=Act.Rest){ /* keep the work area captured at takeoff */ }
@@ -244,9 +246,13 @@ sealed partial class Pet : Window {
             cy=Fit(opt.Y-CH/2,area.Top+8,area.Bottom-CH-8);
             cx=tx+pad+CW+18<area.Right?tx+pad+6:tx-pad-CW-6;
         }
-        Left=Math.Round(Math.Min(cx,tx-pad)-12);Top=Math.Round(Math.Min(cy,ty)-12);
-        Width=Math.Ceiling(Math.Max(cx+CW,tx+pad)-Left+12);
-        Height=Math.Ceiling(Math.Max(cy+CH,ty+h)-Top+14);
+        // A transparent WPF window still composites its entire surface on every move.
+        // Reserve space for the card or bubble only while one is actually on screen.
+        bool compact=!preview && !bubble && !Speaking && card.Visibility!=Visibility.Visible;
+        Left=Math.Round((compact?tx-pad:Math.Min(cx,tx-pad))-12);
+        Top=Math.Round((compact?ty:Math.Min(cy,ty))-12);
+        Width=Math.Ceiling((compact?tx+pad:Math.Max(cx+CW,tx+pad))-Left+12);
+        Height=Math.Ceiling((compact?ty+h:Math.Max(cy+CH,ty+h))-Top+14);
         At(stage,card,cx-Left,cy-Top,CW,CH);
         At(stage,thought,cx-Left,cy-Top,CW,CH);
         if(Speaking)ArrangeThought();
@@ -431,7 +437,7 @@ sealed partial class Pet : Window {
             if(args.Length==2 && args[0]=="--gallery"){new Pet(true).GalleryPreview(args[1]);return 0;}
             if(args.Length==1 && args[0]=="--stickers"){ExportStickers();return 0;}
             if(args.Length==2 && args[0]=="--bubble"){
-                var demo=new Pet(true);demo.Place();demo.Say(25,true);for(int j=0;j<4;j++)demo.NextBeat();demo.RenderPreview(args[1]);return 0;
+                var demo=new Pet(true);demo.Place();demo.Say(25,true);for(int j=0;j<Windups[25].Length+4;j++)demo.NextBeat();demo.RenderPreview(args[1]);return 0;
             }
             if(args.Length==2 && args[0]=="--preview"){new Pet(true).RenderPreview(args[1]);return 0;}
             if(args.Length==1 && args[0]=="--check"){

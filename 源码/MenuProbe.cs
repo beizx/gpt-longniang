@@ -85,6 +85,7 @@ sealed partial class Pet {
                 double elapsed=Seconds-start;
                 proc.Refresh();gaps.Sort();
                 File.AppendAllText(log,string.Format("{0} menu={1} elapsed={2:F2} played={3:F2} dt={4:F2} dx={5:F1} resizes={6} renders={7} gapMedian={8:F1} gap95={9:F1} CPUms={10:F0} WS={11:F0}MB\n",kind,inMenu,elapsed,peak,duration,opt.X-x0,changes,renders,gaps.Count>0?gaps[gaps.Count/2]:0,gaps.Count>0?gaps[(int)(gaps.Count*.95)]:0,proc.TotalProcessorTime.TotalMilliseconds-cpu,proc.WorkingSet64/1048576.0));
+                if(peak<=0 || action!=Act.Rest || changes!=0)throw new Exception("动作未完整播放或中途调整窗口 "+kind);
                 if(probeMenu.IsOpen)probeMenu.IsOpen=false;
             }
             Popup();
@@ -115,14 +116,20 @@ sealed partial class Pet {
                 throw new Exception("双人退场或固定表情恢复失败");
             Pick(3);
             endBy=Seconds+6;
-            while(!recovery.Contains(dragon.Source) && Seconds<endBy)await Task.Delay(25);
+            while(beat<=Gestures[3].Length && Seconds<endBy)await Task.Delay(25);
             if(!recovery.Contains(dragon.Source))throw new Exception("未进入收尾");
             Pick(0);
-            await Task.Delay(350);
+            endBy=Seconds+2;
+            while(beat<=0 && Seconds<endBy)await Task.Delay(25);
             if(reaction!=0 || !propFrames.Take(8).Contains(dragon.Source))throw new Exception("收尾打断失败");
+            Pick(25);
+            await Task.Delay(95);
+            if(reaction!=25 || beat>0 || !recovery.Contains(dragon.Source))throw new Exception("起手未播放");
             Dismiss();
-            if(reactionTimer.IsEnabled || dragon.Source!=frames[5])throw new Exception("取消动作失败");
+            await Task.Delay(220);
+            if(dragon.Width!=Sizes[opt.Size] || reactionTimer.IsEnabled || dragon.Source!=frames[5])throw new Exception("取消动作失败");
             File.AppendAllText(log,"return to fixed face, interruption and timer cleanup ok\n");
+            File.AppendAllText(log,"after gallery WS="+(Process.GetCurrentProcess().WorkingSet64/1048576)+"MB private="+(Process.GetCurrentProcess().PrivateMemorySize64/1048576)+"MB\n");
             gallery.Close();
             File.AppendAllText(log,"gallery tested="+played+" closed="+(gallery==null)+"\n");
         }catch(Exception e){File.AppendAllText(log,e.ToString());}

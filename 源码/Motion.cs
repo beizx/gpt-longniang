@@ -28,50 +28,71 @@ sealed partial class Pet {
     double ox,oy,dx,dy,age,duration,previous,velX,velY;
     double sampleTime,prevX,prevY;
     int strides;
-    // Nonuniform key times keep the weight on the supporting boot through toe-off.
-    static readonly double[] FootTimes={0,.105,.235,.355,.465,.55,.665,.835};
-    void WalkFrame(double t){
-        const double ramp=.115;
-        double tail=Math.Min(t,1-t);
-        double d=tail<ramp?.5*(tail-ramp/Math.PI*Math.Sin(tail*Math.PI/ramp)):tail-ramp*.5;
-        double progress=t<.5?d/(1-ramp):1-d/(1-ramp);
-        double phase=progress*strides*2;
+    readonly TranslateTransform remainder=new TranslateTransform();
+    const double TurnTime=.20, RampTime=.36;
+    // Integral of a raised cosine velocity ramp. Keep travelling through both turns.
+    static double Travel(double time,double length){
+        double t=Fit(time,0,length),tail=Math.Min(t,length-t);
+        double d=tail<RampTime?.5*(tail-RampTime/Math.PI*Math.Sin(tail*Math.PI/RampTime)):tail-RampTime*.5;
+        double p=d/(length-RampTime);
+        return t<length*.5?p:1-p;
+    }
+    static readonly double[] FootTimes={0,.092,.212,.344,.468,.584,.715,.862};
+    // Match the body lean to the current drawing. Between drawings the compositor
+    // can translate the existing surface without rasterizing a new shadow.
+    void TravelPose(BitmapSource next,double angle){
+        if(dragon.Source==next)return;
+        dragon.Source=next;
+        tilt.Angle=angle;
+    }
+    void WalkFrame(double progress,double edge){
+        opt.Y=oy;
+        if(edge<TurnTime){
+            Transition((int)Fit(edge*4/TurnTime,0,3));
+            tilt.Angle=0;
+            return;
+        }
+        // Lock footfalls to travelled distance so slowing down also shortens the last swing.
+        double margin=Travel(TurnTime,duration);
+        double phase=Fit((progress-margin)/(1-2*margin),0,1)*strides*2;
         int step=(int)phase;
         double u=phase-step;
         int index=0;
         while(index<7 && u>=FootTimes[index+1])index++;
         var sprite=cycles[(step%2)*8+index];
-        if(dragon.Source!=sprite)dragon.Source=sprite;
-        double size=Sizes[opt.Size];
         double lift=Math.Sin(Math.PI*u);
-        double sway=Math.Sin(Math.PI*phase);
-        opt.X=ox+dx*progress;
-        opt.Y=oy-size*.021*lift*lift;
-        // The step's weight shifts over the planted leg before the free foot swings.
-        tilt.Angle=headingScale.ScaleX*(1.25*sway+.55*Math.Sin(2*Math.PI*u));
+        opt.Y-=Sizes[opt.Size]*.016*lift*lift;
+        // The heading transform already mirrors local rotation when walking left.
+        TravelPose(sprite,1.15*Math.Sin(Math.PI*phase)+.42*Math.Sin(2*Math.PI*u));
+    }
+    void FlyFrame(double progress,double edge){
+        double t=Fit(age/duration,0,1);
+        double arc=Math.Min(66,Math.Min(oy,oy+dy)-limits.Top);
+        double lift=Math.Sin(Math.PI*t);
+        double cruise=duration-2*TurnTime;
+        double phase=Fit((age-TurnTime)/cruise,0,1)*Math.Max(2,Math.Round(cruise*1.75));
+        double wing=2*Math.PI*phase;
+        // Downstroke leads body lift. Fade the oscillation at takeoff and touchdown.
+        double amplitude=Math.Min(arc*.14,Sizes[opt.Size]*.018);
+        opt.Y=oy+dy*progress-lift*lift*(arc-amplitude*Math.Cos(wing));
+        double pitch=lift*(2.4*(2*t-1)+1.5*dy/130-.85*lift*Math.Sin(wing));
+        if(edge<TurnTime){
+            TravelPose(turn[4+(int)Fit(edge*4/TurnTime,0,3)],pitch);
+            return;
+        }
+        // Spend less time on the near-identical poses across the wrap.
+        double stroke=phase+.14*Math.Sin(wing)/(2*Math.PI);
+        int index=16+(int)(stroke*16)%16;
+        TravelPose(cycles[index],pitch);
     }
     double Seconds { get{return clock.Elapsed.TotalSeconds;} }
 
     void LoadActions(){
         ((TransformGroup)dragon.RenderTransform).Children.Add(headingScale);
-        var landing=Atlas("moves");
-        for(int i=8;i<12;i++)poses[i]=Cell(landing,362*(i%4)+6,722,350);
-        for(int set=0;set<2;set++){
-            var atlas=Atlas(set==0?"walk16":"fly16");
-            for(int i=0;i<16;i++){
-                int col=i%4,row=i/4;
-                int x=new[]{0,313,627,940}[col]+(set==0?4:3);
-                int y=(set==0?new[]{3,317,631,942}:new[]{12,324,639,951})[row];
-                // Only fly16 has a diffuse backdrop. Filter once when caching frames.
-                cycles[set*16+i]=set==0?Cell(atlas,x,y,304):Cell(atlas,x,y,298,matte:80);
-            }
-        }
-        var transitions=Atlas("transitions");
-        for(int i=0;i<12;i++){
-            int x=new[]{35,394,734,1086}[i%4];
-            if(i==5)x=375;
-            turn[i]=Cell(transitions,x,new[]{9,372,727}[i/4],350);
-        }
+        ((TransformGroup)dragon.RenderTransform).Children.Add(remainder);
+        for(int i=8;i<12;i++)poses[i]=Sprite("s"+i);
+        for(int i=0;i<cycles.Length;i++)cycles[i]=Sprite("c"+i);
+        for(int i=0;i<turn.Length;i++)turn[i]=Sprite("t"+i);
         holdTimer.Tick+=delegate{holdTimer.Stop();previous=Seconds;age=duration-.32;CompositionTarget.Rendering+=RenderMotion;};
         SourceInitialized+=delegate{native=new System.Windows.Interop.WindowInteropHelper(this).Handle;};
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged+=delegate{
@@ -79,7 +100,11 @@ sealed partial class Pet {
                 Dispatcher.BeginInvoke(new Action(delegate{StopAction();Place();}));
         };
     }
+    TimeSpan lastMotionRender=TimeSpan.MinValue;
     void RenderMotion(object sender,EventArgs e){
+        var stamp=((RenderingEventArgs)e).RenderingTime;
+        if(stamp==lastMotionRender)return;
+        lastMotionRender=stamp;
         if(!IsVisible || holding || inMenu || (!manual && NearPointer())){StopAction();return;}
         double now=Seconds;
         if(now-previous<.001)return;
@@ -91,7 +116,15 @@ sealed partial class Pet {
         opt.X=Fit(opt.X,limits.Left,limits.Right);
         opt.Y=Fit(opt.Y,limits.Top,limits.Bottom);
         if(preview || native==IntPtr.Zero)return;
-        int x=(int)Math.Round((opt.X-anchorX)*dpi),y=(int)Math.Round((opt.Y-anchorY)*dpi);
+        double px=(opt.X-anchorX)*dpi,py=(opt.Y-anchorY)*dpi;
+        int x=(int)Math.Round(px),y=(int)Math.Round(py);
+        if(action==Act.Walk || action==Act.Fly){
+            // Preserve fractional motion at takeoff and landing. At cruising speed
+            // whole-pixel moves reuse the window surface between drawings.
+            bool slow=Math.Min(age,duration-age)<TurnTime;
+            remainder.X=slow?(px-x)/dpi:0;
+            remainder.Y=slow?(py-y)/dpi:0;
+        }
         if(x==lastX && y==lastY)return;
         if(SetWindowPos(native,IntPtr.Zero,x,y,0,0,0x0015)){lastX=x;lastY=y;}
     }
@@ -113,7 +146,9 @@ sealed partial class Pet {
     }
     void StartAction(Act kind,bool requested){
         StopAction();
+        bool hadBubble=Speaking;
         Dismiss();
+        if(hadBubble)Place();
         manual=requested;
         CaptureArea();
         if(limits.IsEmpty)return;
@@ -135,8 +170,10 @@ sealed partial class Pet {
         strides=Math.Max(1,(int)Math.Round(Math.Abs(dx)/(Sizes[opt.Size]*.59)));
         duration=kind==Act.Walk?Math.Max(1.05,Math.Max(strides*.72,Math.Abs(dx)/Fit(Sizes[opt.Size]*.64,74,125))):
                  kind==Act.Fly?Math.Max(1.8,Math.Abs(dx)/145):kind==Act.Hop?1.3:kind==Act.Sit?3.2:5;
-        if(kind==Act.Walk || kind==Act.Fly)headingScale.ScaleX=sign;
-        if(kind==Act.Walk || kind==Act.Fly)duration+=.48;
+        if(kind==Act.Walk || kind==Act.Fly){
+            headingScale.ScaleX=sign;
+            duration+=2*TurnTime;
+        }
         CaptureAnchor();
         previous=Seconds;
         StepAction(0);
@@ -147,28 +184,10 @@ sealed partial class Pet {
         age+=dt;
         double edge=Math.Min(age,duration-age);
         if(action==Act.Walk || action==Act.Fly){
-            bool fly=action==Act.Fly;
-            double t=Fit((age-.24)/(duration-.48),0,1);
-            if(fly){
-                const double ramp=.10;
-                double p=(t<ramp?t*t/(2*ramp):t>1-ramp?1-ramp-(1-t)*(1-t)/(2*ramp):t-ramp/2)/(1-ramp);
-                opt.X=ox+dx*p;opt.Y=oy+dy*p;
-            }else if(edge<.24){
-                opt.X=ox+(t>=1?dx:0);opt.Y=oy;
-            }
-            if(edge<.24){
-                int step=(int)Fit(edge/.06,0,3);
-                Transition(fly?4+step:step);
-                if(!fly)tilt.Angle=0;
-            }else if(!fly){
-                WalkFrame(t);
-            }else{
-                double wingPhase=t*Math.Max(2,Math.Round((duration-.48)*1.75));
-                int index=16+(int)(wingPhase*16)%16;
-                if(dragon.Source!=cycles[index])dragon.Source=cycles[index];
-                double arc=Math.Min(66,Math.Min(oy,oy+dy)-limits.Top);
-                opt.Y-=Math.Pow(Math.Sin(Math.PI*t),2)*(arc+3*Math.Sin(wingPhase*Math.PI*2));
-            }
+            double progress=Travel(age,duration);
+            opt.X=ox+dx*progress;
+            if(action==Act.Fly)FlyFrame(progress,edge);
+            else WalkFrame(progress,edge);
         }else if(action==Act.Hop){
             double phase=Fit((age-.24)/.82,0,1);
             if(edge<.07)Transition(8);
@@ -223,6 +242,7 @@ sealed partial class Pet {
         if(action==Act.Hop || action==Act.Walk)opt.Y=oy;
         MoveSprite();
         action=Act.Rest;headingScale.ScaleX=1;tilt.Angle=0;
+        remainder.X=remainder.Y=0;
         nextWalk=DateTime.Now.AddSeconds(Dice.Next(12,26));
         nextFloat=DateTime.Now.AddSeconds(7);
         Choose();Save();
@@ -296,6 +316,28 @@ sealed partial class Pet {
         velX*=scale;velY*=scale;
         StartAction(Act.Throw,true);return action==Act.Throw;
     }
+    void TestTravel(){
+        foreach(Act kind in new[]{Act.Walk,Act.Fly}){
+            foreach(int hz in new[]{60,144}){
+                StartAction(kind,true);
+                double start=ox,finish=ox+dx,land=oy+dy;
+                double last=start;
+                int seen=0;
+                for(int i=0;i<10*hz && action!=Act.Rest;i++){
+                    StepAction(1.0/hz);
+                    if((opt.X-last)*dx<-.0001 || Math.Abs(opt.X-last)>Math.Abs(dx)/(duration-RampTime)/hz+.001)
+                        throw new Exception("移动不连续 "+kind);
+                    if(age>=TurnTime*.6 && age<TurnTime && Math.Abs(opt.X-start)<.01)
+                        throw new Exception("转身原地停顿 "+kind);
+                    int offset=kind==Act.Fly?16:0;
+                    for(int j=0;j<16;j++)if(dragon.Source==cycles[offset+j])seen|=1<<j;
+                    last=opt.X;
+                }
+                if(action!=Act.Rest || seen!=65535 || Math.Abs(opt.X-finish)>.001 || Math.Abs(opt.Y-land)>.001)
+                    throw new Exception("移动帧或落点异常 "+kind+" "+hz);
+            }
+        }
+    }
     void TestMotion(){
         for(int i=16;i<cycles.Length;i++){
             var frame=cycles[i];
@@ -314,6 +356,8 @@ sealed partial class Pet {
         }
         double x=opt.X,y=opt.Y;
         opt.X=320;opt.Y=360;startX=prevX=opt.X;startY=prevY=opt.Y;grab=new Point(0,0);
+        Place();TestTravel();
+        opt.X=startX;opt.Y=startY;
         CaptureArea();CaptureAnchor();
         sampleTime=Seconds;velX=velY=0;
         for(int j=1;j<=10;j++)UpdateDrag(new Point(j*3*dpi,0),sampleTime+.02);

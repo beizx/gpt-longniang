@@ -48,6 +48,13 @@ for($j=0;$j -lt 26;$j++){
     $name=Get-ChildItem '..\气泡表情包' -Filter ("{0:00}·*.png" -f ($j+1)) | Select-Object -First 1 -ExpandProperty Name
     $arguments+="/resource:..\气泡表情包\$name,sticker$j"
 }
-foreach($atlas in 'moves','walk16','fly16','transitions','hearts','cheer','action0','action1','action2','action3','action4','unmask','between0','between1','between2','between3','between4','between5','between6','between7','return0','return1','return2','return3','return4'){$arguments+="/resource:$atlas.png,$atlas"}
+$atlases=@()
+foreach($atlas in 'moves','walk16','fly16','transitions','hearts','cheer','action0','action1','action2','action3','action4','unmask','between0','between1','between2','between3','between4','between5','between6','between7','return0','return1','return2','return3','return4'){$atlases+="/resource:$atlas.png,$atlas"}
+& "$framework\csc.exe" @bake /main:PackSprites @atlases @cs Pack.cs
+if($LASTEXITCODE){throw '切帧工具编译失败'}
+$packer=Start-Process -FilePath (Join-Path $PSScriptRoot '..\atlas.build.exe') -WorkingDirectory $PSScriptRoot -ArgumentList 'sprites.resources' -WindowStyle Hidden -Wait -PassThru
+if($packer.ExitCode){throw '动画打包失败'}
+Remove-Item -LiteralPath (Join-Path $PSScriptRoot '..\atlas.build.exe')
+$arguments+='/resource:sprites.resources,sprites.resources'
 & "$framework\csc.exe" @arguments @cs
 if($LASTEXITCODE){throw '编译失败'}

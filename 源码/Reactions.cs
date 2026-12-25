@@ -47,10 +47,86 @@ sealed partial class Pet {
         new[]{305,230,338,260,533,310,496,254,380,221,386,1287},
         new[]{560,315,455,340,565,369,741,1430}
     };
-    static readonly string[] StripNames={"hearts","cheer","action0","action1","action2","action3","action4","unmask"};
+    static readonly System.Resources.ResourceManager sprites=new System.Resources.ResourceManager("sprites",typeof(Pet).Assembly);
+    readonly WriteableBitmap[] buffers=new WriteableBitmap[14];
+    int transitionSlot;
+    BitmapSource Sprite(string key,int width=0,int slot=-1){
+        using(var stream=sprites.GetStream(key,System.Globalization.CultureInfo.InvariantCulture)){
+            if(width>0){
+                // Dispose decoder and temporary surfaces as soon as WPF has its own pixels.
+                using(var raw=new System.Drawing.Bitmap(stream)){
+                    width=Math.Min(width,raw.Width);
+                    int height=(int)Math.Round((double)raw.Height*width/raw.Width);
+                    var format=System.Drawing.Imaging.PixelFormat.Format32bppPArgb;
+                    using(var scaled=new System.Drawing.Bitmap(width,height,format)){
+                        using(var g=System.Drawing.Graphics.FromImage(scaled)){
+                            g.CompositingMode=System.Drawing.Drawing2D.CompositingMode.SourceCopy;
+                            g.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                            g.PixelOffsetMode=System.Drawing.Drawing2D.PixelOffsetMode.Half;
+                            g.DrawImage(raw,0,0,width,height);
+                        }
+                        var data=scaled.LockBits(new System.Drawing.Rectangle(0,0,width,height),System.Drawing.Imaging.ImageLockMode.ReadOnly,format);
+                        try{
+                            var frame=slot<0?null:buffers[slot];
+                            if(frame==null || frame.PixelWidth!=width || frame.PixelHeight!=height){
+                                frame=new WriteableBitmap(width,height,96,96,PixelFormats.Pbgra32,null);
+                                if(slot>=0)buffers[slot]=frame;
+                            }
+                            frame.WritePixels(new Int32Rect(0,0,width,height),data.Scan0,height*data.Stride,data.Stride);
+                            if(slot<0)frame.Freeze();
+                            return frame;
+                        }finally{scaled.UnlockBits(data);}
+                    }
+                }
+            }
+            var image=new BitmapImage();
+            image.BeginInit();image.StreamSource=stream;image.CacheOption=BitmapCacheOption.OnLoad;
+            image.EndInit();image.Freeze();return image;
+        }
+    }
+    // Keep just one gesture and its lead-in / recovery. Decode the next pose
+    // in idle dispatcher time, with a synchronous fallback for rapid input.
+    int cachedGesture=-1,cachedWidth;
+    BitmapSource Pose(bool prop,int key){
+        var cache=prop?propFrames:recovery;
+        if(cache[key]==null){
+            bool wide=prop?key>=200:key>=64;
+            // Reserve one slot per distinct non-shared transition in this gesture.
+            int slot=prop?key%8:key>=52 && key<64?-1:transitionSlot++;
+            if(slot>=buffers.Length)slot=-1;
+            cache[key]=Sprite((prop?"p":"r")+key,wide?(int)(cachedWidth*1.46):cachedWidth,slot);
+        }
+        return cache[key];
+    }
+    void PrepareGesture(int index){
+        int width=Math.Min(384,(int)Math.Ceiling(Sizes[opt.Size]*dpi*1.2));
+        if(cachedGesture==index && cachedWidth==width)return;
+        transitionSlot=8;
+        Array.Clear(propFrames,0,propFrames.Length);
+        if(cachedWidth!=width)Array.Clear(recovery,0,recovery.Length);
+        else{
+            // Reuse the small set of common blink/hand poses.
+            Array.Clear(recovery,0,52);
+            Array.Clear(recovery,64,4);
+        }
+        cachedGesture=index;cachedWidth=width;
+    }
     // 0..47: prop-specific pairs, 48..63: book, waking up, relaxed arms and blink.
     // 64..67: the whale leaves the wide shot before the normal hit area is restored.
     readonly BitmapSource[] recovery=new BitmapSource[68];
+    // Negative beats lead into drawing zero. Reuse neutral and prop poses in
+    // narrative order – e.g. pick up a whole melon, never start with the rind.
+    static readonly int[][] Windups={
+        new[]{61,62,58,1}, new[]{61,3,2}, new[]{61,58,5},              // 比心、墨镜、哭
+        new[]{61,3,7,6}, new[]{61,3,9,8}, new[]{61,11,10},             // 奶茶、电脑、花球
+        new[]{61,57,13}, new[]{61,53,54}, new[]{61,62,16},            // 喷火、困、震惊
+        new[]{61,19,18}, new[]{61,3,59}, new[]{61,57,23,22},          // 偷笑、饼干、耶
+        new[]{61,58,25,24}, new[]{61,27,26}, new[]{61,29,28},         // 侦探、偷看、耳机
+        new[]{61,3,31,30}, new[]{61,33,32}, new[]{61,56,34},          // 煎蛋、喷嚏、贴贴
+        new[]{61,3,37,36}, new[]{61,62,58}, new[]{61,3,59},          // 奖杯、下雨、西瓜
+        new[]{61,63,43}, new[]{61,62,59}, new[]{61,53,46},           // 灵感、加冕、累趴
+        new[]{61,51,50,49,48}, new[]{61,63,67,66}                    // 看书、鲸鱼探头
+    };
     static readonly int[] relax={56,57,58,59},blink={60,61,62,63};
     static readonly int[] wake={53,54,55,57,58,59},book={48,49,50,51,58,59},whale={64,65,66,67,57,58,59};
     static int[] FinishPoses(int index){
@@ -59,61 +135,66 @@ sealed partial class Pet {
         if(index==7 || index==23)return wake;
         return index==0 || index==2 || index==8 || index==9 || index==10 || index==16 || index==20?blink:relax;
     }
-    void LoadRecovery(){
-        for(int sheet=0;sheet<5;sheet++){
-            var atlas=Atlas("return"+sheet);
-            int cols=sheet==4?2:4;
-            for(int j=0;j<cols*cols;j++){
-                int x=j%cols*atlas.PixelWidth/cols,y=j/cols*atlas.PixelHeight/cols;
-                if(sheet==4){
-                    var pair=new CroppedBitmap(atlas,new Int32Rect(x,y,atlas.PixelWidth/cols,atlas.PixelHeight/cols));
-                    pair.Freeze();recovery[64+j]=pair;
-                }else recovery[sheet*16+j]=Cell(atlas,x,y,atlas.PixelWidth/cols);
+    void PreloadNext(){
+        if(preview || reaction<0)return;
+        int index=reaction,step=beat;
+        Dispatcher.BeginInvoke(DispatcherPriority.Background,new Action(delegate{
+            if(reaction!=index || beat!=step)return;
+            if(step<0)Pose(false,Windups[index][Windups[index].Length+step]);
+            else if(step<Gestures[index].Length)Pose(true,index*8+Gestures[index][step]-'0');
+            else{
+                int tail=step-Gestures[index].Length;
+                int lead=index<24?2:0;
+                if(tail<lead)Pose(false,index*2+tail);
+                else if(tail-lead<FinishPoses(index).Length)Pose(false,FinishPoses(index)[tail-lead]);
             }
-        }
+        }));
     }
     void SetupReaction(){
-        LoadRecovery();
-        int offset=0;
-        for(int set=0;set<StripNames.Length;set++){
-            int columns=set==7?2:4, count=set==7?4:set<2 || set==6?12:16;
-            for(int variant=0;variant<2;variant++){
-                var sheet=Atlas(variant==0?StripNames[set]:"between"+set);
-                int w=sheet.PixelWidth/columns,h=set==7?sheet.PixelHeight/2:w;
-                for(int n=0;n<count;n++){
-                    int x=n%columns*sheet.PixelWidth/columns,y=n/columns*h;
-                    if(columns==4)y=n/4*sheet.PixelHeight/(set<2?3:4);
-                    int key=(offset+n)*2+variant;
-                    if(set==7){
-                        var sprite=new CroppedBitmap(sheet,new Int32Rect(x,y,w,h));
-                        sprite.Freeze();propFrames[key]=sprite;
-                    }else propFrames[key]=Cell(sheet,x,y,w);
-                }
-            }
-            offset+=count;
-        }
         ((TransformGroup)dragon.RenderTransform).Children.Insert(0,tilt);
         reactionTimer.Tick+=delegate{NextBeat();};
     }
     void BeginReaction(int index){
-        EndReaction();reaction=index;beat=0;
-        motion.BeginAnimation(TranslateTransform.YProperty,null);
-        if(index==25){
-            // Keep the two-character scene legible, even near a monitor edge.
-            double size=Sizes[opt.Size],width=Math.Min(1.46*size,CW-8);
-            double middle=Canvas.GetLeft(dragon)+size/2;
-            double left=Fit(middle-width/2,Canvas.GetLeft(thought)+4,Canvas.GetLeft(thought)+CW-width-4);
-            At(stage,dragon,left,Canvas.GetTop(dragon),width,size);
+        EndReaction();PrepareGesture(index);reaction=index;beat=-Windups[index].Length;
+        if(!preview){
+            double dip=Sizes[opt.Size]*(index==5 || index==11?.026:.014);
+            var ease=new SineEase{EasingMode=EasingMode.EaseInOut};
+            double half=-beat*IntroDelay(index)/2.0;
+            var prepare=new DoubleAnimationUsingKeyFrames{FillBehavior=FillBehavior.Stop};
+            prepare.KeyFrames.Add(new EasingDoubleKeyFrame(motion.Y,TimeSpan.Zero));
+            prepare.KeyFrames.Add(new EasingDoubleKeyFrame(dip,TimeSpan.FromMilliseconds(half),ease));
+            prepare.KeyFrames.Add(new EasingDoubleKeyFrame(0,TimeSpan.FromMilliseconds(2*half),ease));
+            motion.BeginAnimation(TranslateTransform.YProperty,prepare);
         }
         NextBeat();
     }
+    static int IntroDelay(int index){
+        return index==7 || index==23 || index==25?106:index==5 || index==8 || index==11?72:85;
+    }
+    void WidenScene(){
+        double size=Sizes[opt.Size],width=Math.Min(1.46*size,CW-8);
+        double middle=Canvas.GetLeft(dragon)+size/2;
+        double left=Fit(middle-width/2,Canvas.GetLeft(thought)+4,Canvas.GetLeft(thought)+CW-width-4);
+        At(stage,dragon,left,Canvas.GetTop(dragon),width,size);
+    }
     void NextBeat(){
         if(reaction<0)return;
+        if(beat<0){
+            var intro=Windups[reaction];
+            int key=intro[intro.Length+beat++];
+            if(key>=64 && dragon.Width==Sizes[opt.Size])WidenScene();
+            dragon.Source=Pose(false,key);
+            if(!preview){
+                reactionTimer.Interval=TimeSpan.FromMilliseconds(IntroDelay(reaction));
+                reactionTimer.Start();PreloadNext();
+            }
+            return;
+        }
         var sequence=Gestures[reaction];
         if(beat>=sequence.Length){ReturnToIdle(beat-sequence.Length);return;}
         int drawing=sequence[beat]-'0',pose=drawing/2;
         double ms=PoseTimes[reaction][beat++];
-        dragon.Source=propFrames[reaction*8+drawing];
+        dragon.Source=Pose(true,reaction*8+drawing);
 
         double angle=0;
         switch(reaction){
@@ -138,7 +219,7 @@ sealed partial class Pet {
                 motion.BeginAnimation(TranslateTransform.YProperty,bob);
             }
             reactionTimer.Interval=TimeSpan.FromMilliseconds(ms);
-            reactionTimer.Start();
+            reactionTimer.Start();PreloadNext();
         }
     }
     void RestoreWidth(){
@@ -152,7 +233,7 @@ sealed partial class Pet {
         if(step>=lead+tail.Length){EndReaction();return;}
         int key=step<lead?reaction*2+step:tail[step-lead];
         if(key<64)RestoreWidth();
-        dragon.Source=recovery[key];
+        dragon.Source=Pose(false,key);
         beat++;
         if(preview)return;
         int delay=key>=64?175:key>=60?82:key>=56?96:key>=52?134:135;
@@ -165,7 +246,7 @@ sealed partial class Pet {
                 EasingFunction=ease,AutoReverse=true,FillBehavior=FillBehavior.Stop});
         }
         reactionTimer.Interval=TimeSpan.FromMilliseconds(delay);
-        reactionTimer.Start();
+        reactionTimer.Start();PreloadNext();
     }
     // Explicit user input always cancels the sequence and its tail synchronously.
     void EndReaction(){

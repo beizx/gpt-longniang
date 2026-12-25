@@ -147,7 +147,7 @@ sealed partial class Pet {
     }
     void Say(int index=-1,bool requested=false){
         StopAction();
-        Dismiss();Expand(false);Place();
+        Dismiss();Expand(false);Place(bubble:true);
         if(index<0)index=DrawSticker();
         lastSticker=index;
         int line=preview?0:Dice.Next(Quips[index].Length);
@@ -176,7 +176,7 @@ sealed partial class Pet {
     void ChatTick(DateTime now){
         if(Speaking){
             if((now>=chatEnd && reaction<0) || !IsVisible){
-                Dismiss();if(opt.Pin && IsVisible)Expand(true);
+                Dismiss();if(opt.Pin && IsVisible)Expand(true);else if(IsVisible)Place();
             }
             return;
         }
@@ -201,6 +201,11 @@ sealed partial class Pet {
             var seen=new HashSet<int>();
             for(int i=0;i<Titles.Length;i++){
                 int last=lastSticker;Say();
+                foreach(int key in Windups[lastSticker]){
+                    if(beat>0 || dragon.Source!=recovery[key] || (key<64)!=(dragon.Width==Sizes[opt.Size]))
+                        throw new Exception("起手帧或宽度错误 "+lastSticker);
+                    NextBeat();
+                }
                 if(Gestures[lastSticker].Distinct().Count()!=8 || Gestures[lastSticker].Length!=PoseTimes[lastSticker].Length)
                     throw new Exception("动作帧数错误 "+lastSticker);
                 for(int step=0;step<Gestures[lastSticker].Length;step++){
@@ -224,7 +229,7 @@ sealed partial class Pet {
         int defaultFace=opt.Face;
         for(int face=0;face<frames.Length;face++){
             opt.Face=face;Say(25,true);
-            for(int step=0;step<Gestures[25].Length;step++)NextBeat();
+            for(int step=0;step<Windups[25].Length+Gestures[25].Length;step++)NextBeat();
             if(reaction!=25 || !recovery.Contains(dragon.Source))throw new Exception("退场没有开始");
             Dismiss();
             if(reaction!=-1 || dragon.Source!=frames[face] || dragon.Width!=Sizes[opt.Size])

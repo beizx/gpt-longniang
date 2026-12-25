@@ -10,7 +10,7 @@ $flags=@('/nologo','/target:winexe','/optimize+','/main:Runner','/codepage:65001
 foreach($a in 'WindowsBase','PresentationCore','PresentationFramework','UIAutomationProvider','UIAutomationTypes'){$flags+="/r:$fw\WPF\$a.dll"}
 $i=0
 foreach($name in '发呆','招手','星星眼','打盹','委屈','气鼓鼓'){$flags+="/resource:..\表情包\GPT龙娘·$name.png,pet$i";$i++}
-foreach($n in 'moves','walk16','fly16','transitions','hearts','cheer','action0','action1','action2','action3','action4','unmask','between0','between1','between2','between3','between4','between5','between6','between7','return0','return1','return2','return3','return4'){$flags+="/resource:$n.png,$n"}
+$flags+='/resource:sprites.resources,sprites.resources'
 for($j=0;$j -lt 26;$j++){
     $name=Get-ChildItem '..\气泡表情包' -Filter ("{0:00}·*.png" -f ($j+1)) | Select-Object -First 1 -ExpandProperty Name
     $flags+="/resource:..\气泡表情包\$name,sticker$j"
@@ -20,4 +20,6 @@ if($LASTEXITCODE){throw '编译失败'}
 [IO.File]::WriteAllText("$work\results.txt","")
 $process=Start-Process "$work\probe.exe" -WindowStyle Hidden -PassThru
 if(!$process.WaitForExit(65000)){throw '菜单测试超时'}
-Get-Content "$work\results.txt"
+$results=Get-Content "$work\results.txt" -Encoding UTF8
+$results
+if($process.ExitCode -ne 0 -or $results -notcontains 'gallery tested=26 closed=True'){throw '菜单或点播未通过'}
