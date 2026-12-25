@@ -102,6 +102,27 @@ sealed partial class Pet {
                 if(!propFrames.Skip(n*8).Take(8).Contains(dragon.Source))throw new Exception("道具失败 "+n);
                 played++;
             }
+            // Observe an entire two-character exit with the real dispatcher, then interrupt
+            // another recovery as a user would by picking a different tile.
+            opt.Face=5;
+            double endBy=Seconds+9;
+            bool sawTail=false;
+            while(reaction>=0 && Seconds<endBy){
+                if(recovery.Contains(dragon.Source))sawTail=true;
+                await Task.Delay(32);
+            }
+            if(!sawTail || reaction>=0 || dragon.Source!=frames[5] || dragon.Width!=Sizes[opt.Size])
+                throw new Exception("双人退场或固定表情恢复失败");
+            Pick(3);
+            endBy=Seconds+6;
+            while(!recovery.Contains(dragon.Source) && Seconds<endBy)await Task.Delay(25);
+            if(!recovery.Contains(dragon.Source))throw new Exception("未进入收尾");
+            Pick(0);
+            await Task.Delay(350);
+            if(reaction!=0 || !propFrames.Take(8).Contains(dragon.Source))throw new Exception("收尾打断失败");
+            Dismiss();
+            if(reactionTimer.IsEnabled || dragon.Source!=frames[5])throw new Exception("取消动作失败");
+            File.AppendAllText(log,"return to fixed face, interruption and timer cleanup ok\n");
             gallery.Close();
             File.AppendAllText(log,"gallery tested="+played+" closed="+(gallery==null)+"\n");
         }catch(Exception e){File.AppendAllText(log,e.ToString());}

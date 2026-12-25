@@ -48,6 +48,6 @@ for($j=0;$j -lt 26;$j++){
     $name=Get-ChildItem '..\气泡表情包' -Filter ("{0:00}·*.png" -f ($j+1)) | Select-Object -First 1 -ExpandProperty Name
     $arguments+="/resource:..\气泡表情包\$name,sticker$j"
 }
-foreach($atlas in 'moves','walk16','fly16','transitions','hearts','cheer','action0','action1','action2','action3','action4','unmask','between0','between1','between2','between3','between4','between5','between6','between7'){$arguments+="/resource:$atlas.png,$atlas"}
+foreach($atlas in 'moves','walk16','fly16','transitions','hearts','cheer','action0','action1','action2','action3','action4','unmask','between0','between1','between2','between3','between4','between5','between6','between7','return0','return1','return2','return3','return4'){$arguments+="/resource:$atlas.png,$atlas"}
 & "$framework\csc.exe" @arguments @cs
 if($LASTEXITCODE){throw '编译失败'}

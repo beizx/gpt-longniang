@@ -175,7 +175,7 @@ sealed partial class Pet {
     }
     void ChatTick(DateTime now){
         if(Speaking){
-            if(now>=chatEnd || !IsVisible){
+            if((now>=chatEnd && reaction<0) || !IsVisible){
                 Dismiss();if(opt.Pin && IsVisible)Expand(true);
             }
             return;
@@ -209,12 +209,28 @@ sealed partial class Pet {
                         throw new Exception("动作帧不匹配 "+lastSticker);
                     NextBeat();
                 }
-                if(reaction>=0)throw new Exception("动作未结束");
+                int tailSteps=0;
+                while(reaction>=0 && tailSteps<10){
+                    if(!recovery.Contains(dragon.Source))throw new Exception("缺少收尾帧 "+lastSticker);
+                    tailSteps++;NextBeat();
+                }
+                if(tailSteps<6 || reaction>=0 || !frames.Contains(dragon.Source) || dragon.Width!=Sizes[opt.Size])
+                    throw new Exception("未恢复待机 "+lastSticker);
                 if(last==lastSticker || !seen.Add(lastSticker) || !Speaking || emoji.Source==null)
                     throw new Exception("表情轮换异常");
                 if(sentence.Visibility==Visibility.Visible && sentence.DesiredSize.Width+20>cloud.Width)throw new Exception("文字越界");
             }
         }
+        int defaultFace=opt.Face;
+        for(int face=0;face<frames.Length;face++){
+            opt.Face=face;Say(25,true);
+            for(int step=0;step<Gestures[25].Length;step++)NextBeat();
+            if(reaction!=25 || !recovery.Contains(dragon.Source))throw new Exception("退场没有开始");
+            Dismiss();
+            if(reaction!=-1 || dragon.Source!=frames[face] || dragon.Width!=Sizes[opt.Size])
+                throw new Exception("取消退场后表情异常");
+        }
+        opt.Face=defaultFace;Choose();
         Expand(true);if(Speaking)throw new Exception("额度被遮挡");
         faceUntil=DateTime.MinValue;
     }

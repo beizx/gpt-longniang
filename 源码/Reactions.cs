@@ -48,7 +48,32 @@ sealed partial class Pet {
         new[]{560,315,455,340,565,369,741,1430}
     };
     static readonly string[] StripNames={"hearts","cheer","action0","action1","action2","action3","action4","unmask"};
+    // 0..47: prop-specific pairs, 48..63: book, waking up, relaxed arms and blink.
+    // 64..67: the whale leaves the wide shot before the normal hit area is restored.
+    readonly BitmapSource[] recovery=new BitmapSource[68];
+    static readonly int[] relax={56,57,58,59},blink={60,61,62,63};
+    static readonly int[] wake={53,54,55,57,58,59},book={48,49,50,51,58,59},whale={64,65,66,67,57,58,59};
+    static int[] FinishPoses(int index){
+        if(index==24)return book;
+        if(index==25)return whale;
+        if(index==7 || index==23)return wake;
+        return index==0 || index==2 || index==8 || index==9 || index==10 || index==16 || index==20?blink:relax;
+    }
+    void LoadRecovery(){
+        for(int sheet=0;sheet<5;sheet++){
+            var atlas=Atlas("return"+sheet);
+            int cols=sheet==4?2:4;
+            for(int j=0;j<cols*cols;j++){
+                int x=j%cols*atlas.PixelWidth/cols,y=j/cols*atlas.PixelHeight/cols;
+                if(sheet==4){
+                    var pair=new CroppedBitmap(atlas,new Int32Rect(x,y,atlas.PixelWidth/cols,atlas.PixelHeight/cols));
+                    pair.Freeze();recovery[64+j]=pair;
+                }else recovery[sheet*16+j]=Cell(atlas,x,y,atlas.PixelWidth/cols);
+            }
+        }
+    }
     void SetupReaction(){
+        LoadRecovery();
         int offset=0;
         for(int set=0;set<StripNames.Length;set++){
             int columns=set==7?2:4, count=set==7?4:set<2 || set==6?12:16;
@@ -85,7 +110,7 @@ sealed partial class Pet {
     void NextBeat(){
         if(reaction<0)return;
         var sequence=Gestures[reaction];
-        if(beat>=sequence.Length){EndReaction();return;}
+        if(beat>=sequence.Length){ReturnToIdle(beat-sequence.Length);return;}
         int drawing=sequence[beat]-'0',pose=drawing/2;
         double ms=PoseTimes[reaction][beat++];
         dragon.Source=propFrames[reaction*8+drawing];
@@ -116,12 +141,36 @@ sealed partial class Pet {
             reactionTimer.Start();
         }
     }
+    void RestoreWidth(){
+        if(reaction!=25 || dragon.Width==Sizes[opt.Size])return;
+        double size=Sizes[opt.Size];
+        At(stage,dragon,Canvas.GetLeft(badge)+badge.Width/2-size/2,Canvas.GetTop(dragon),size,size);
+    }
+    void ReturnToIdle(int step){
+        var tail=FinishPoses(reaction);
+        int lead=reaction<24?2:0;
+        if(step>=lead+tail.Length){EndReaction();return;}
+        int key=step<lead?reaction*2+step:tail[step-lead];
+        if(key<64)RestoreWidth();
+        dragon.Source=recovery[key];
+        beat++;
+        if(preview)return;
+        int delay=key>=64?175:key>=60?82:key>=56?96:key>=52?134:135;
+        if(step==0){
+            var ease=new SineEase{EasingMode=EasingMode.EaseInOut};
+            tilt.BeginAnimation(RotateTransform.AngleProperty,new DoubleAnimation(0,TimeSpan.FromMilliseconds(235)){EasingFunction=ease});
+            // A small dip as the hands lower, then settle with both feet planted.
+            double dip=Sizes[opt.Size]*(reaction==7 || reaction==23?.024:.014);
+            motion.BeginAnimation(TranslateTransform.YProperty,new DoubleAnimation(0,dip,TimeSpan.FromMilliseconds(245)){
+                EasingFunction=ease,AutoReverse=true,FillBehavior=FillBehavior.Stop});
+        }
+        reactionTimer.Interval=TimeSpan.FromMilliseconds(delay);
+        reactionTimer.Start();
+    }
+    // Explicit user input always cancels the sequence and its tail synchronously.
     void EndReaction(){
         if(reaction<0)return;
-        if(reaction==25){
-            double size=Sizes[opt.Size];
-            At(stage,dragon,opt.X-size/2-Left,Canvas.GetTop(dragon),size,size);
-        }
+        RestoreWidth();
         reactionTimer.Stop();reaction=-1;
         tilt.BeginAnimation(RotateTransform.AngleProperty,null);
         motion.BeginAnimation(TranslateTransform.YProperty,null);
