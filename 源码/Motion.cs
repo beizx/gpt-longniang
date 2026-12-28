@@ -42,7 +42,8 @@ sealed partial class Pet {
     // can translate the existing surface without rasterizing a new shadow.
     void TravelPose(BitmapSource next,double angle){
         if(dragon.Source==next)return;
-        dragon.Source=next;
+        if(action==Act.Fly)ShowDrawing(next,.9,.953);
+        else ShowDrawing(next,.93,.965);
         tilt.Angle=angle;
     }
     void WalkFrame(double progress,double edge){
@@ -128,7 +129,7 @@ sealed partial class Pet {
         if(x==lastX && y==lastY)return;
         if(SetWindowPos(native,IntPtr.Zero,x,y,0,0,0x0015)){lastX=x;lastY=y;}
     }
-    void Transition(int n){if(dragon.Source!=turn[n])dragon.Source=turn[n];}
+    void Transition(int n){ShowDrawing(turn[n],.93,.96);}
     bool NearPointer(){
         var m=Forms.Cursor.Position;
         double r=Sizes[opt.Size]*.5+32;
@@ -142,7 +143,7 @@ sealed partial class Pet {
         turns++;
     }
     void Frame(int n){
-        if(dragon.Source!=poses[n])dragon.Source=poses[n];
+        ShowDrawing(poses[n],.93,.96);
     }
     void StartAction(Act kind,bool requested){
         StopAction();

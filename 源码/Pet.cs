@@ -182,6 +182,17 @@ sealed partial class Pet : Window {
         }
         Choose();
     }
+    // Measured on each sheet's upright reference, excluding accessories.
+    // Keep this transform separate from leaning, pressing and movement. Scaling
+    // each live silhouette would also enlarge a crouching or seated pose.
+    readonly MatrixTransform registration=new MatrixTransform();
+    void ShowDrawing(BitmapSource source,double standing=.968,double feet=.975){
+        double scale=.968/standing;
+        double offset=Sizes[opt.Size]*((1-feet)*scale-(1-.975));
+        var transform=new Matrix(scale,0,0,scale,0,offset);
+        if(registration.Matrix!=transform)registration.Matrix=transform;
+        if(dragon.Source!=source)dragon.Source=source;
+    }
     void Choose(){
         if(action!=Act.Rest || reaction>=0)return;
         int f=opt.Face;
@@ -190,7 +201,7 @@ sealed partial class Pet : Window {
             if(DateTime.Now<faceUntil) f=mood;
             else if(info!=null && info.Fresh && info.windows.Any(w=>!w.Expired && w.remaining<=15)) f=4;
         }
-        if(dragon.Source!=frames[f])dragon.Source=frames[f];
+        ShowDrawing(frames[f]);
     }
     void React(int face,double seconds){mood=face;faceUntil=DateTime.Now.AddSeconds(seconds);Choose();}
     void Expand(bool open){
@@ -222,6 +233,7 @@ sealed partial class Pet : Window {
         var r=screen.WorkingArea;
         return new Rect(r.Left/dpi,r.Top/dpi,r.Width/dpi,r.Height/dpi);
     }
+    double sceneCenter;
     void Place(bool home=false,bool bubble=false){
         double s=Sizes[opt.Size], h=s+(opt.Badge?34:0);
         var area=action!=Act.Rest?work:Area(Forms.Screen.PrimaryScreen);
@@ -240,7 +252,12 @@ sealed partial class Pet : Window {
         opt.Y=Fit(opt.Y,area.Top+h/2+10,area.Bottom-h/2-10);
         double tx=opt.X,ty=opt.Y-h/2;
         double cx=Fit(tx-CW/2,area.Left+10,area.Right-CW-10);
-        double cy=ty-CH-10;
+        // The two-character drawing needs its own space, independent of the
+        // speech bubble's fixed width. Keep the whole scene on this monitor.
+        double radius=bubble && lastSticker==25?s*.87:0;
+        sceneCenter=Fit(tx,area.Left+radius+4,area.Right-radius-4);
+        double crown=bubble && lastSticker==22?s*.15:0;
+        double cy=ty-CH-10-crown;
         if(cy<area.Top+8)cy=ty+h+9;
         if(cy+CH>area.Bottom-8){
             cy=Fit(opt.Y-CH/2,area.Top+8,area.Bottom-CH-8);
@@ -249,9 +266,10 @@ sealed partial class Pet : Window {
         // A transparent WPF window still composites its entire surface on every move.
         // Reserve space for the card or bubble only while one is actually on screen.
         bool compact=!preview && !bubble && !Speaking && card.Visibility!=Visibility.Visible;
-        Left=Math.Round((compact?tx-pad:Math.Min(cx,tx-pad))-12);
-        Top=Math.Round((compact?ty:Math.Min(cy,ty))-12);
-        Width=Math.Ceiling((compact?tx+pad:Math.Max(cx+CW,tx+pad))-Left+12);
+        double minX=Math.Min(tx-pad,sceneCenter-radius),maxX=Math.Max(tx+pad,sceneCenter+radius);
+        Left=Math.Round((compact?minX:Math.Min(cx,minX))-12);
+        Top=Math.Round((compact?ty:Math.Min(cy,ty-crown))-12);
+        Width=Math.Ceiling((compact?maxX:Math.Max(cx+CW,maxX))-Left+12);
         Height=Math.Ceiling((compact?ty+h:Math.Max(cy+CH,ty+h))-Top+14);
         At(stage,card,cx-Left,cy-Top,CW,CH);
         At(stage,thought,cx-Left,cy-Top,CW,CH);
@@ -392,7 +410,7 @@ sealed partial class Pet : Window {
         dragon.RenderTransformOrigin=new Point(.5,1);dragon.RenderTransform=group;
         RenderOptions.SetBitmapScalingMode(dragon,BitmapScalingMode.HighQuality);
         dragon.Effect=new DropShadowEffect{ShadowDepth=2,BlurRadius=5,Opacity=.28,Color=Paint("#362146").Color};
-        LoadActions();SetupReaction();MakePanel();MakeThought();Choose();Float();
+        LoadActions();SetupReaction();group.Children.Insert(0,registration);MakePanel();MakeThought();Choose();Float();
         opt.QuotaSource=(int)Fit(opt.QuotaSource,0,2);
         if(opt.QuotaSource!=1)accounts=ValidPair(Plus.Read());
         Draw();Expand(true);
@@ -427,6 +445,15 @@ sealed partial class Pet : Window {
                     var box=new Rect(Left+Canvas.GetLeft(child),Top+Canvas.GetTop(child),child.Width,child.Height);
                     if(!a.Contains(box))throw new Exception("窗口越界");
                 }
+                Say(25,true);
+                for(int i=0;i<Windups[25].Length;i++)NextBeat();
+                double width=dragon.Width*registration.Matrix.M11;
+                double center=Left+Canvas.GetLeft(dragon)+dragon.Width/2;
+                if(width<1.6*Sizes[j] || center-width/2<Math.Max(Left,a.Left) ||
+                   center+width/2>Math.Min(Left+Width,a.Right))throw new Exception("双人动作缩小或越界");
+                Dismiss();
+                if(!registration.Matrix.IsIdentity || dragon.Width!=Sizes[j])
+                    throw new Exception("取消动作后缩放未恢复");
             }
         }
         info.observedAt-=200000;Draw();if(amount[0].Text!="—")throw new Exception("过期检查失败");

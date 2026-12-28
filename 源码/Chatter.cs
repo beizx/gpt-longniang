@@ -147,9 +147,9 @@ sealed partial class Pet {
     }
     void Say(int index=-1,bool requested=false){
         StopAction();
-        Dismiss();Expand(false);Place(bubble:true);
+        Dismiss();Expand(false);
         if(index<0)index=DrawSticker();
-        lastSticker=index;
+        lastSticker=index;Place(bubble:true);
         int line=preview?0:Dice.Next(Quips[index].Length);
         if(line==lastLine[index])line=(line+1)%Quips[index].Length;
         lastLine[index]=line;

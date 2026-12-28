@@ -172,10 +172,29 @@ sealed partial class Pet {
         return index==7 || index==23 || index==25?106:index==5 || index==8 || index==11?72:85;
     }
     void WidenScene(){
-        double size=Sizes[opt.Size],width=Math.Min(1.46*size,CW-8);
-        double middle=Canvas.GetLeft(dragon)+size/2;
-        double left=Fit(middle-width/2,Canvas.GetLeft(thought)+4,Canvas.GetLeft(thought)+CW-width-4);
-        At(stage,dragon,left,Canvas.GetTop(dragon),width,size);
+        double size=Sizes[opt.Size],width=1.5*size;
+        At(stage,dragon,sceneCenter-Left-width/2,Canvas.GetTop(dragon),width,size);
+    }
+    void ShowRecovery(int key){
+        var frame=Pose(false,key);
+        if(key<16)ShowDrawing(frame,.896,.938);
+        else if(key<32)ShowDrawing(frame,.914,.956);
+        else if(key<48)ShowDrawing(frame,.882,.915);
+        else if(key<64)ShowDrawing(frame,.916,.935);
+        else if(key<66)ShowDrawing(frame,.85,.879);
+        else ShowDrawing(frame,.836,.86);
+    }
+    void ShowGesture(int drawing){
+        var frame=Pose(true,reaction*8+drawing);
+        if(reaction<3)ShowDrawing(frame,.932,.958);
+        else if(reaction<6)ShowDrawing(frame,.945,.97);
+        else if(reaction<18)ShowDrawing(frame,.932,.965);
+        else if(reaction<22)ShowDrawing(frame,.916,.951);
+        else if(reaction==22)ShowDrawing(frame,.813,.974);
+        else if(reaction==23)ShowDrawing(frame,.877,.951);
+        else if(reaction==24)ShowDrawing(frame,.89,.931);
+        else if(drawing<4)ShowDrawing(frame,.88,.90);
+        else ShowDrawing(frame,.912,.939);
     }
     void NextBeat(){
         if(reaction<0)return;
@@ -183,7 +202,7 @@ sealed partial class Pet {
             var intro=Windups[reaction];
             int key=intro[intro.Length+beat++];
             if(key>=64 && dragon.Width==Sizes[opt.Size])WidenScene();
-            dragon.Source=Pose(false,key);
+            ShowRecovery(key);
             if(!preview){
                 reactionTimer.Interval=TimeSpan.FromMilliseconds(IntroDelay(reaction));
                 reactionTimer.Start();PreloadNext();
@@ -194,7 +213,7 @@ sealed partial class Pet {
         if(beat>=sequence.Length){ReturnToIdle(beat-sequence.Length);return;}
         int drawing=sequence[beat]-'0',pose=drawing/2;
         double ms=PoseTimes[reaction][beat++];
-        dragon.Source=Pose(true,reaction*8+drawing);
+        ShowGesture(drawing);
 
         double angle=0;
         switch(reaction){
@@ -233,7 +252,7 @@ sealed partial class Pet {
         if(step>=lead+tail.Length){EndReaction();return;}
         int key=step<lead?reaction*2+step:tail[step-lead];
         if(key<64)RestoreWidth();
-        dragon.Source=Pose(false,key);
+        ShowRecovery(key);
         beat++;
         if(preview)return;
         int delay=key>=64?175:key>=60?82:key>=56?96:key>=52?134:135;
