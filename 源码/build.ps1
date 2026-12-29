@@ -6,7 +6,7 @@ Add-Type -AssemblyName PresentationCore,WindowsBase
 $framework="$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
 $source=[Windows.Media.Imaging.BitmapFrame]::Create([Uri](Join-Path $PSScriptRoot 'sheet.png'))
 $names='发呆','招手','星星眼','打盹','委屈','气鼓鼓'
-$arguments=@('/nologo','/target:winexe','/optimize+','/codepage:65001',"/out:..\$OutputName",'/win32icon:pet.ico','/r:System.Windows.Forms.dll,System.Drawing.dll,System.Web.Extensions.dll,System.Xaml.dll')
+$arguments=@('/nologo','/target:winexe','/optimize+','/codepage:65001',"/out:..\$OutputName",'/win32icon:pet.ico','/r:System.Security.dll,System.Windows.Forms.dll,System.Drawing.dll,System.Web.Extensions.dll,System.Xaml.dll')
 foreach($assembly in 'WindowsBase','PresentationCore','PresentationFramework'){$arguments+="/r:$framework\WPF\$assembly.dll"}
 for($i=0;$i -lt 6;$i++){
     $x=@(284,758,1244)[$i%3]
@@ -36,7 +36,7 @@ for($i=0;$i -lt 6;$i++){
         $icon.Write($data.ToArray());$icon.Dispose();$data.Dispose()
     }
 }
-$cs='Pet.cs','Quota.cs','Plus.cs','Motion.cs','Chatter.cs','Reactions.cs','Gallery.cs'
+$cs='Pet.cs','Quota.cs','Plus.cs','Motion.cs','Chatter.cs','Reactions.cs','Gallery.cs','Services.cs','ServicePanel.cs'
 $bake=$arguments | Where-Object {$_ -notlike '/out:*'}
 $bake+='/out:..\atlas.build.exe'
 & "$framework\csc.exe" @bake /resource:emotes.png,emotes /resource:emotes2.png,emotes2 /resource:book.png,book /resource:whale.png,whale @cs

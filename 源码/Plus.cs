@@ -85,8 +85,7 @@ sealed partial class Pet {
         bool a=rows[1].resetsAt==week.resetsAt,b=rows[3].resetsAt==week.resetsAt;
         return a==b?-1:a?0:1;
     }
-    void ShowPair(){
-        int current=ActiveAccount(accounts,info);
+    Limit[] CurrentLimits(int current){
         var values=(Limit[])accounts.Clone();
         if(current>=0){
             foreach(var w in info.windows){
@@ -95,6 +94,11 @@ sealed partial class Pet {
                     values[n]=new Limit{minutes=w.minutes,remaining=w.remaining,resetsAt=w.resetsAt,observed=info.observedAt};
             }
         }
+        return values;
+    }
+    void ShowPair(){
+        int current=ActiveAccount(accounts,info);
+        var values=CurrentLimits(current);
         var now=DateTime.Now;
         string key="pair"+current+busy+now.ToString("yyyyMMddHHmm")+string.Join("|",values.Select(w=>w.Percent+w.observed+w.resetsAt));
         if(key==lastRender)return;

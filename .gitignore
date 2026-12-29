@@ -4,6 +4,8 @@
 *.log
 *.zip
 *.pdb
+AccessKey*.csv
+services.dat*
 *.ico
 /源码/验证/
 /表情包/

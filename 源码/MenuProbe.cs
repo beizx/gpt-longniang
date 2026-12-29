@@ -24,6 +24,7 @@ sealed partial class Pet {
     }
     async void Probe(){
         try{
+            TestServices();File.AppendAllText(log,"provider checks ok\n");
             await Task.Delay(350);Expand(false);
             SizeChanged+=delegate{changes++;};
             CompositionTarget.Rendering+=Sample;

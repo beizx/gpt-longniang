@@ -77,14 +77,18 @@ sealed partial class Pet : Window {
         card.Child=panel;badge.Cursor=Cursors.Hand;
         var star=new System.Windows.Shapes.Path{Data=Geometry.Parse("M 10,0 C 11,6 14,9 20,10 C 14,11 11,14 10,20 C 9,14 6,11 0,10 C 6,9 9,6 10,0 Z M 18,0 L 19,3 22,4 19,5 18,8 17,5 14,4 17,3 Z"),Fill=Paint("#9263DE")};
         At(panel,star,17,14);
-        At(panel,heading,45,13,189);
+        At(panel,heading,45,13,138);
+        var more=ServiceButton("AI",OpenServices);
+        more.ToolTip="管理 AI 额度";more.Padding=new Thickness(0);
+        At(panel,more,192,11,32,26);
+        At(panel,serviceCard,18,43,238,106);
         var refresh=Box("#EDE5FC",13);
-        refresh.Cursor=Cursors.Hand;refresh.ToolTip="刷新 GPT 额度";
+        refresh.Cursor=Cursors.Hand;refresh.ToolTip="刷新当前额度";
         var icon=Label("\uE72C",13,"#6846A3"); icon.FontFamily=new FontFamily("Segoe MDL2 Assets");
         icon.HorizontalAlignment=HorizontalAlignment.Center;refresh.Child=icon;
         refresh.MouseEnter+=delegate{refresh.Background=Paint("#E1D2FE");};
         refresh.MouseLeave+=delegate{refresh.Background=Paint("#EDE5FC");};
-        refresh.MouseLeftButtonUp+=delegate{Query();hideAt=DateTime.Now.AddSeconds(9);};
+        refresh.MouseLeftButtonUp+=delegate{RefreshSelected();hideAt=DateTime.Now.AddSeconds(9);};
         At(panel,refresh,230,11,26,26);
         At(panel,single,0,0);
         At(panel,duo,18,43,238,106);
@@ -108,6 +112,10 @@ sealed partial class Pet : Window {
     }
     static Brush Gradient(string a,string b){return new LinearGradientBrush(Paint(a).Color,Paint(b).Color,0);}
     void Draw(){
+        UpdateSummary();
+        var selected=SelectedService;
+        if(selected!=null){DrawService(selected);return;}
+        serviceCard.Visibility=Visibility.Collapsed;
         if(accounts!=null){ShowPair();return;}
         duo.Visibility=Visibility.Collapsed;single.Visibility=Visibility.Visible;
         var q=info;
@@ -144,6 +152,7 @@ sealed partial class Pet : Window {
     }
     int sourceVersion;
     void PickSource(int source){
+        if(SelectedService!=null && !StoreServices(services.Accounts,""))return;
         opt.QuotaSource=source;sourceVersion++;lastRender="";
         busy=failed=readingPlus=false;accounts=null;info=null;
         nextQuery=nextPlus=DateTime.MinValue;
@@ -169,7 +178,7 @@ sealed partial class Pet : Window {
         DateTime now=DateTime.Now;
         if(now>=nextPlus && !holding)RefreshPlus();
         if(now>=nextCheck && !holding && action==Act.Rest){
-            nextCheck=now.AddSeconds(3);
+            nextCheck=now.AddSeconds(3);UpdateServices(false);
             if(opt.QuotaSource!=2 && now>=nextQuery)Query();
             Draw();
         }
@@ -305,8 +314,9 @@ sealed partial class Pet : Window {
             int source=i;
             sources.Items.Add(Item(names[i],opt.QuotaSource==i,delegate{PickSource(source);}));
         }
+        menu.Items.Add(Item("AI 额度与账户",false,delegate{AfterMenu(OpenServices);}));
         menu.Items.Add(sources);
-        menu.Items.Add(Item("刷新 GPT 额度",false,delegate{Expand(true);Query();}));
+        menu.Items.Add(Item("刷新当前额度",false,delegate{Expand(true);RefreshSelected();}));
         menu.Items.Add(Item("显示脚下额度",opt.Badge,delegate{opt.Badge=!opt.Badge;Place();}));
         AddChatterMenu(menu);
         menu.Items.Add(new Separator());
@@ -410,7 +420,7 @@ sealed partial class Pet : Window {
         dragon.RenderTransformOrigin=new Point(.5,1);dragon.RenderTransform=group;
         RenderOptions.SetBitmapScalingMode(dragon,BitmapScalingMode.HighQuality);
         dragon.Effect=new DropShadowEffect{ShadowDepth=2,BlurRadius=5,Opacity=.28,Color=Paint("#362146").Color};
-        LoadActions();SetupReaction();group.Children.Insert(0,registration);MakePanel();MakeThought();Choose();Float();
+        LoadServices();LoadActions();SetupReaction();group.Children.Insert(0,registration);MakePanel();MakeThought();Choose();Float();
         opt.QuotaSource=(int)Fit(opt.QuotaSource,0,2);
         if(opt.QuotaSource!=1)accounts=ValidPair(Plus.Read());
         Draw();Expand(true);
